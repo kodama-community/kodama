@@ -185,6 +185,18 @@ Kodama supports Typst-driven rendering actions from Markdown links:
 
 Inline Typst actions may include modifiers such as `math` to wrap content in Typst math mode.
 
+### Shared Typst imports
+
+For `#:shared`, the Markdown link text is the Typst import list, not a visible label. To import all symbols from a file, write:
+
+```md
+[\*](_lib/chroma.typ#:shared)
+```
+
+Kodama passes the literal `*` to Typst, producing `#import "_lib/chroma.typ": *` for subsequent inline Typst snippets. The backslash escapes `*` in Kodama Flavored CommonMark (KFC); it is not passed to Typst. Do not write `[*](_lib/chroma.typ#:shared)`: KFC interprets the unescaped `*` as an unclosed emphasis delimiter.
+
+To import only specific symbols, put their comma-separated names in the link text, for example `[accent, palette](_lib/chroma.typ#:shared)`. An empty link text also defaults to importing all symbols, but `[\*]` makes that intent explicit.
+
 ## References and Backlinks
 
 Kodama builds a graph from embeds and local links.
