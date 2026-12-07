@@ -191,7 +191,35 @@ pub struct BrokenLink<'a> {
     pub reference: CowStr<'a>,
 }
 
-/// Markdown event iterator.
+/// A syntax error in Kodama Flavored CommonMark.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ParseError {
+    /// UTF-8 byte range in the source of the invalid delimiter.
+    pub span: Range<usize>,
+    message: String,
+}
+
+impl ParseError {
+    /// A description of the invalid emphasis, without the byte range.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "invalid emphasis at bytes {}..{}: {}",
+            self.span.start, self.span.end, self.message
+        )
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+/// Markdown event iterator. Use [`Parser::try_next`] to receive syntax errors;
+/// the ordinary iterator stops when it encounters one.
 pub struct Parser<'input, F = DefaultBrokenLinkCallback> {
     text: &'input str,
     options: Options,
@@ -199,6 +227,7 @@ pub struct Parser<'input, F = DefaultBrokenLinkCallback> {
     allocs: Allocations<'input>,
     broken_link_callback: Option<F>,
     html_scan_guard: HtmlScanGuard,
+    failed: bool,
 
     // https://github.com/pulldown-cmark/pulldown-cmark/issues/844
     // Consider this example:
@@ -291,6 +320,7 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
             link_stack,
             wikilink_stack,
             html_scan_guard,
+            failed: false,
             // always allow 100KiB
             link_ref_expansion_limit: text.len().max(100_000),
             code_delims: CodeDelims::new(),
@@ -381,10 +411,10 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
     /// inline markup passes are run on the remainder of the chain.
     ///
     /// Note: there's some potential for optimization here, but that's future work.
-    fn handle_inline(&mut self) {
+    fn handle_inline(&mut self) -> Result<(), ParseError> {
         self.handle_inline_pass1();
         self.handle_decorations_and_hard_break();
-        self.handle_flat_emphasis();
+        self.handle_flat_emphasis()
     }
 
     /// Handle inline HTML, code spans, and links.
@@ -1047,7 +1077,7 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
         }
     }
 
-    fn handle_flat_emphasis(&mut self) {
+    fn handle_flat_emphasis(&mut self) -> Result<(), ParseError> {
         let mut emphasis: Option<(TreeIndex, u8, usize)> = None;
         let mut prev: Option<TreeIndex> = None;
         let mut cur = self.tree.cur();
@@ -1057,14 +1087,20 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                 let span = item.start..item.end;
                 let marker = &self.text[span.clone()];
                 if count > 2 {
-                    panic!("invalid emphasis at bytes {}..{}: delimiter {marker:?} must contain one or two characters", span.start, span.end);
+                    return Err(ParseError {
+                        span,
+                        message: format!("delimiter {marker:?} must contain one or two characters"),
+                    });
                 }
                 let c = self.text.as_bytes()[item.start];
                 if let Some((open, open_c, open_count)) = emphasis {
                     if c != open_c || count != open_count {
                         let opening = &self.tree[open].item;
                         let expected = &self.text[opening.start..opening.end];
-                        panic!("invalid emphasis at bytes {}..{}: expected closing {expected:?}, found {marker:?}; emphasis cannot be nested", span.start, span.end);
+                        return Err(ParseError {
+                            span,
+                            message: format!("expected closing {expected:?}, found {marker:?}; emphasis cannot be nested"),
+                        });
                     }
                     let end = self.tree[cur_ix].item.end;
                     let next = self.tree[cur_ix].next;
@@ -1089,10 +1125,10 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                         ItemBody::Emphasis | ItemBody::Strong
                     )
                 }) {
-                    panic!(
-                        "invalid emphasis at bytes {}..{}: emphasis cannot be nested",
-                        span.start, span.end
-                    );
+                    return Err(ParseError {
+                        span,
+                        message: "emphasis cannot be nested".into(),
+                    });
                 }
                 emphasis = Some((cur_ix, c, count));
             }
@@ -1101,12 +1137,14 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
         }
         if let Some((open, _, _)) = emphasis {
             let item = &self.tree[open].item;
-            let marker = &self.text[item.start..item.end];
-            panic!(
-                "invalid emphasis at bytes {}..{}: unclosed delimiter {marker:?}",
-                item.start, item.end
-            );
+            let span = item.start..item.end;
+            let marker = &self.text[span.clone()];
+            return Err(ParseError {
+                span,
+                message: format!("unclosed delimiter {marker:?}"),
+            });
         }
+        Ok(())
     }
 
     fn disable_all_links(&mut self) {
@@ -2039,52 +2077,19 @@ impl<'a, F: BrokenLinkCallback<'a>> OffsetIter<'a, F> {
     pub fn reference_definitions(&self) -> &RefDefs<'_> {
         self.inner.reference_definitions()
     }
+
+    /// Returns the next event and its source range, or the syntax error that
+    /// stopped parsing. Calls after an error return `Ok(None)`.
+    pub fn try_next(&mut self) -> Result<Option<(Event<'a>, Range<usize>)>, ParseError> {
+        self.inner.try_next_with_offset()
+    }
 }
 
 impl<'a, F: BrokenLinkCallback<'a>> Iterator for OffsetIter<'a, F> {
     type Item = (Event<'a>, Range<usize>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        match self.inner.tree.cur() {
-            None => {
-                let ix = self.inner.tree.pop()?;
-                let ix = if matches!(self.inner.tree[ix].item.body, ItemBody::TightParagraph) {
-                    // tight paragraphs emit nothing
-                    self.inner.tree.next_sibling(ix);
-                    return self.next();
-                } else {
-                    ix
-                };
-                let tag_end = body_to_tag_end(&self.inner.tree[ix].item.body);
-                self.inner.tree.next_sibling(ix);
-                let span = self.inner.tree[ix].item.start..self.inner.tree[ix].item.end;
-                debug_assert!(span.start <= span.end);
-                Some((Event::End(tag_end), span))
-            }
-            Some(cur_ix) => {
-                let cur_ix =
-                    if matches!(self.inner.tree[cur_ix].item.body, ItemBody::TightParagraph) {
-                        // tight paragraphs emit nothing
-                        self.inner.tree.push();
-                        self.inner.tree.cur().unwrap()
-                    } else {
-                        cur_ix
-                    };
-                if self.inner.tree[cur_ix].item.body.is_maybe_inline() {
-                    self.inner.handle_inline();
-                }
-
-                let item = self.inner.tree[cur_ix].item.clone();
-                let event = item_to_event(&item, self.inner.text, &mut self.inner.allocs);
-                if let Event::Start(..) = event {
-                    self.inner.tree.push();
-                } else {
-                    self.inner.tree.next_sibling(cur_ix);
-                }
-                debug_assert!(item.start <= item.end);
-                Some((event, item.start..item.end))
-            }
-        }
+        self.try_next().ok().flatten()
     }
 }
 
@@ -2206,51 +2211,63 @@ fn item_to_event<'a>(item: &Item, text: &'a str, allocs: &mut Allocations<'a>) -
     Event::Start(tag)
 }
 
+impl<'a, F: BrokenLinkCallback<'a>> Parser<'a, F> {
+    /// Returns the next event or the syntax error that stopped parsing.
+    /// Calls after an error return `Ok(None)`.
+    pub fn try_next(&mut self) -> Result<Option<Event<'a>>, ParseError> {
+        Ok(self.try_next_with_offset()?.map(|(event, _)| event))
+    }
+
+    fn try_next_with_offset(&mut self) -> Result<Option<(Event<'a>, Range<usize>)>, ParseError> {
+        if self.failed {
+            return Ok(None);
+        }
+        loop {
+            if let Some(ix) = self.tree.cur() {
+                if matches!(self.tree[ix].item.body, ItemBody::TightParagraph) {
+                    self.tree.push();
+                    continue;
+                }
+                if self.tree[ix].item.body.is_maybe_inline() {
+                    if let Err(err) = self.handle_inline() {
+                        self.failed = true;
+                        return Err(err);
+                    }
+                }
+
+                let item = self.tree[ix].item.clone();
+                let event = item_to_event(&item, self.text, &mut self.allocs);
+                if let Event::Start(..) = event {
+                    self.tree.push();
+                } else {
+                    self.tree.next_sibling(ix);
+                }
+                debug_assert!(item.start <= item.end);
+                return Ok(Some((event, item.start..item.end)));
+            }
+
+            let Some(ix) = self.tree.pop() else {
+                return Ok(None);
+            };
+            self.tree.next_sibling(ix);
+            let item = &self.tree[ix].item;
+            if matches!(item.body, ItemBody::TightParagraph) {
+                continue;
+            }
+            debug_assert!(item.start <= item.end);
+            return Ok(Some((
+                Event::End(body_to_tag_end(&item.body)),
+                item.start..item.end,
+            )));
+        }
+    }
+}
+
 impl<'a, F: BrokenLinkCallback<'a>> Iterator for Parser<'a, F> {
     type Item = Event<'a>;
 
     fn next(&mut self) -> Option<Event<'a>> {
-        match self.tree.cur() {
-            None => {
-                let ix = self.tree.pop()?;
-                let ix = if matches!(self.tree[ix].item.body, ItemBody::TightParagraph) {
-                    // tight paragraphs emit nothing
-                    self.tree.next_sibling(ix);
-                    return self.next();
-                } else {
-                    ix
-                };
-                let tag_end = body_to_tag_end(&self.tree[ix].item.body);
-                self.tree.next_sibling(ix);
-                Some(Event::End(tag_end))
-            }
-            Some(cur_ix) => {
-                let maybe_cur_ix =
-                    if matches!(self.tree[cur_ix].item.body, ItemBody::TightParagraph) {
-                        // tight paragraphs emit nothing
-                        self.tree.push();
-                        self.tree.cur()
-                    } else {
-                        Some(cur_ix)
-                    };
-                if let Some(cur_ix) = maybe_cur_ix {
-                    if self.tree[cur_ix].item.body.is_maybe_inline() {
-                        self.handle_inline();
-                    }
-
-                    let item = self.tree[cur_ix].item.clone();
-                    let event = item_to_event(&item, self.text, &mut self.allocs);
-                    if let Event::Start(ref _tag) = event {
-                        self.tree.push();
-                    } else {
-                        self.tree.next_sibling(cur_ix);
-                    }
-                    Some(event)
-                } else {
-                    None
-                }
-            }
-        }
+        self.try_next().ok().flatten()
     }
 }
 
@@ -2370,13 +2387,12 @@ mod test {
 
     #[test]
     fn issue_313() {
-        // dont crash
-        let error = std::panic::catch_unwind(|| {
-            parser_with_extensions("*]0[^\r\r*]0[^").count();
-        })
-        .expect_err("unclosed emphasis must be rejected");
-        let message = error.downcast_ref::<String>().unwrap();
-        assert!(message.contains("unclosed delimiter"));
+        let mut parser = parser_with_extensions("*]0[^\r\r*]0[^");
+        assert!(parser.try_next().unwrap().is_some());
+        let error = parser.try_next().unwrap_err();
+        assert_eq!(error.span, 0..1);
+        assert_eq!(error.message(), "unclosed delimiter \"*\"");
+        assert_eq!(parser.try_next(), Ok(None));
         parser_with_extensions("[^\r> `][^\r> `][^\r> `][").count();
     }
 
@@ -2401,23 +2417,20 @@ mod test {
     }
 
     #[test]
-    #[should_panic(expected = "emphasis cannot be nested")]
-    fn issue_306() {
-        // dont crash
-        parser_with_extensions("*\r_<__*\r_<__*\r_<__*\r_<__").count();
-    }
-
-    #[test]
-    #[should_panic(expected = "emphasis cannot be nested")]
-    fn issue_305() {
-        // dont crash
-        parser_with_extensions("_6**6*_*").count();
-    }
-
-    #[test]
-    #[should_panic(expected = "emphasis cannot be nested")]
-    fn another_emphasis_panic() {
-        parser_with_extensions("*__#_#__*").count();
+    fn nested_emphasis_returns_an_error() {
+        // Includes regressions from issues #305 and #306.
+        for input in ["*\r_<__*\r_<__*\r_<__*\r_<__", "_6**6*_*", "*__#_#__*"] {
+            let mut parser = parser_with_extensions(input);
+            let error = loop {
+                match parser.try_next() {
+                    Ok(Some(_)) => continue,
+                    Ok(None) => panic!("expected a parse error for {input:?}"),
+                    Err(error) => break error,
+                }
+            };
+            assert!(error.message().contains("emphasis cannot be nested"));
+            assert_eq!(parser.try_next(), Ok(None));
+        }
     }
 
     #[test]

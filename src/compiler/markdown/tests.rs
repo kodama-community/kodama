@@ -69,7 +69,8 @@ pub fn test_parse_spanned_markdown_wraps_cjk_text() {
         "hello \u{4e2d}\u{6587} world",
         Slug::new("-"),
         &ParseDiagnostics::default(),
-    );
+    )
+    .unwrap();
     assert_eq!(
         content.as_str().unwrap(),
         "hello <span lang=\"zh\">\u{4e2d}\u{6587}</span> world"
@@ -82,7 +83,8 @@ pub fn test_parse_spanned_markdown_drops_raw_html_tags_when_disabled() {
         r#"safe <span class="x">ok</span>"#,
         Slug::new("-"),
         &ParseDiagnostics::default(),
-    );
+    )
+    .unwrap();
     assert_eq!(content.as_str().unwrap(), "safe ok");
 }
 
@@ -116,7 +118,8 @@ allow-unsafe-html = true
                 r#"safe <span class="x">ok</span>"#,
                 Slug::new("-"),
                 &ParseDiagnostics::default(),
-            );
+            )
+            .unwrap();
             assert_eq!(
                 content.as_str().unwrap(),
                 r#"safe <span class="x">ok</span>"#

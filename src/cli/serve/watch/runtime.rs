@@ -9,7 +9,10 @@ use std::{
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
+use eyre::WrapErr;
 use notify::{Config, RecommendedWatcher, Watcher};
+
+use crate::cli::output::{stderrln, stdout_line, with_stdout};
 
 use super::strategy::{
     display_watch_path, fold_watch_change_lines, missing_path_level, should_handle_watch_event,
@@ -49,7 +52,7 @@ where
     // below will be monitored for changes.
 
     if !quiet {
-        print!("[watch] ");
+        with_stdout(|mut stdout| stdout.write_all(b"[watch] "))?;
     }
     for watched_path in watched_paths {
         let watched_path = watched_path.as_ref();
@@ -57,13 +60,13 @@ where
             let watched_path_display = display_watch_path(watched_path);
             match missing_path_level(watched_path, assets_dir) {
                 MissingPathLevel::Hint => {
-                    color_print::ceprintln!(
+                    stderrln!(
                         "<dim>[watch] Hint: Optional path \"{}\" does not exist, skipping.</>",
                         watched_path_display
                     );
                 }
                 MissingPathLevel::Warning => {
-                    color_print::ceprintln!(
+                    stderrln!(
                         "<y>[watch] Warning: Path \"{}\" does not exist, skipping.</>",
                         watched_path_display
                     );
@@ -73,13 +76,15 @@ where
         }
 
         let mode = watch_mode_for_path(watched_path);
-        watcher.watch(watched_path.as_std_path(), mode)?;
+        watcher
+            .watch(watched_path.as_std_path(), mode)
+            .wrap_err_with(|| format!("failed to watch `{watched_path}`"))?;
         if !quiet {
-            print!("\"{}\"  ", display_watch_path(watched_path));
+            with_stdout(|mut stdout| write!(stdout, "\"{}\"  ", display_watch_path(watched_path)))?;
         }
     }
     if !quiet {
-        println!("\n\nPress Ctrl+C to stop watching.\n");
+        stdout_line(format_args!("\n\nPress Ctrl+C to stop watching.\n"))?;
     }
 
     ready()?;
@@ -106,11 +111,11 @@ where
                     }
                 }
                 while let Ok(Err(error)) = rx.try_recv() {
-                    color_print::ceprintln!("<r>[watch] Error: {error:?}</>");
+                    stderrln!("<r>[watch] Error: {:?}</>", error);
                 }
             }
             Ok(Err(error)) => {
-                color_print::ceprintln!("<r>[watch] Error: {error:?}</>");
+                stderrln!("<r>[watch] Error: {:?}</>", error);
             }
             Err(RecvTimeoutError::Timeout) => {
                 let Some(changed_paths) = batcher.take_ready(Instant::now()) else {
@@ -135,14 +140,16 @@ where
     F: FnMut(&[Utf8PathBuf]) -> eyre::Result<()>,
 {
     if !quiet {
-        for line in fold_watch_change_lines(fold_state, changed_paths) {
-            println!("{line}");
-        }
-        std::io::stdout().flush()?;
+        with_stdout(|mut stdout| {
+            for line in fold_watch_change_lines(fold_state, changed_paths) {
+                writeln!(stdout, "{line}")?;
+            }
+            stdout.flush()
+        })?;
     }
     if let Err(err) = action(changed_paths) {
-        // A warning color should be used here, as rebuild failures during user editing are acceptable.
-        color_print::ceprintln!("<y>[watch] Rebuild failed: {}</>", err);
+        // Rebuild failures during user editing are acceptable, but retain the cause chain.
+        stderrln!("<y>[watch] Rebuild failed: {:#}</>", err);
     }
     Ok(())
 }

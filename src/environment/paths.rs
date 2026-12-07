@@ -47,7 +47,7 @@ pub fn create_parent_dirs<P: AsRef<Utf8Path>>(path: P) {
     };
     if !parent_dir.exists() {
         if let Err(err) = create_dir_all(parent_dir) {
-            color_print::ceprintln!(
+            crate::cli::output::stderrln!(
                 "<y>Warning: failed to create parent directory `{}`: {}</>",
                 parent_dir,
                 err

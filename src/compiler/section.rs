@@ -262,6 +262,7 @@ pub struct Section {
     pub children: SectionContents,
     pub option: SectionOption,
     pub references: HashSet<Slug>,
+    pub(super) embed_depth: usize,
 }
 
 impl Section {
@@ -270,11 +271,20 @@ impl Section {
         children: SectionContents,
         references: HashSet<Slug>,
     ) -> Section {
+        let embed_depth = children
+            .iter()
+            .filter_map(|child| match child {
+                SectionContent::Plain(_) => None,
+                SectionContent::Embed(section) => Some(section.embed_depth + 1),
+            })
+            .max()
+            .unwrap_or(0);
         Section {
             metadata,
             children,
             option: SectionOption::new(false, true, true),
             references,
+            embed_depth,
         }
     }
 

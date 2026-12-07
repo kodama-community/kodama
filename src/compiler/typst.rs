@@ -37,7 +37,8 @@ fn parse_typst_html(
     subtree_sections: &mut Vec<(Slug, UnresolvedSection)>,
     used_slugs: &mut HashSet<Slug>,
     anonymous_slugs: &mut AnonymousSlugState,
-    allow_subtree: bool,
+    metadata_field: Option<&str>,
+    html_offset: usize,
 ) -> eyre::Result<HTMLContent> {
     let mut builder = HTMLContentBuilder::new();
     let mut cursor: usize = 0;
@@ -48,10 +49,17 @@ fn parse_typst_html(
         builder.push_str(&html_str[cursor..span.start]);
         cursor = span.end;
 
+        let tag_location = || {
+            format!(
+                "`<{}>` at byte offset {} in generated Typst HTML",
+                span.kind.name(),
+                html_offset + span.start,
+            )
+        };
         let attr = |attr_name: &str| {
             span.attrs
                 .get(attr_name)
-                .ok_or_else(|| eyre!("missing attribute `{attr_name}` in kodama tag"))
+                .ok_or_else(|| eyre!("missing attribute `{attr_name}` on {}", tag_location()))
         };
 
         let value = || {
@@ -79,7 +87,8 @@ fn parse_typst_html(
                         subtree_sections,
                         used_slugs,
                         anonymous_slugs,
-                        false,
+                        Some(key),
+                        html_offset + span.body_start,
                     )?
                 };
                 if key == KEY_TAXON {
@@ -90,12 +99,15 @@ fn parse_typst_html(
                 } else if is_plain_metadata(key) {
                     let plain = val.as_str().ok_or_else(|| {
                         eyre!(
-                            "metadata field `{}` in `{}` is expected to be plain text",
-                            key,
-                            current_slug
+                            "metadata field `{key}` is expected to be plain text on {}",
+                            tag_location(),
                         )
                     })?;
-                    metadata.builtin.assign(key, plain, current_slug)?;
+                    let metadata_slug = metadata.slug().unwrap_or(current_slug);
+                    metadata
+                        .builtin
+                        .assign(key, plain, metadata_slug)
+                        .wrap_err_with(tag_location)?;
                 } else if key == KEY_TITLE {
                     metadata.title = Some(val);
                 } else {
@@ -103,6 +115,12 @@ fn parse_typst_html(
                 }
             }
             HTMLTagKind::Embed => {
+                if let Some(key) = metadata_field {
+                    return Err(eyre!(
+                        "section embeds are not allowed in metadata field `{key}`: {}; use a link instead",
+                        tag_location(),
+                    ));
+                }
                 let def = SectionOption::default();
 
                 let url = attr("url")?.to_string();
@@ -122,10 +140,10 @@ fn parse_typst_html(
                 builder.push(LazyContent::Local(LocalLink { url, text }))
             }
             HTMLTagKind::Subtree => {
-                if !allow_subtree {
+                if let Some(key) = metadata_field {
                     return Err(eyre!(
-                        "typst subtree tag is not allowed in metadata value while parsing `{}`",
-                        source_slug
+                        "Typst subtree tags are not allowed in metadata field `{key}`: {}",
+                        tag_location(),
                     ));
                 }
 
@@ -134,16 +152,14 @@ fn parse_typst_html(
                     let subtree_slug =
                         resolve_subtree_slug(current_slug, raw_slug).wrap_err_with(|| {
                             eyre!(
-                                "invalid typst subtree slug `{}` in `{}`",
-                                raw_slug,
-                                source_slug
+                                "invalid Typst subtree slug `{raw_slug}` on {}",
+                                tag_location()
                             )
                         })?;
                     if !used_slugs.insert(subtree_slug) {
                         return Err(eyre!(
-                            "duplicate typst subtree slug `{}` generated from `{}`",
-                            subtree_slug,
-                            source_slug
+                            "duplicate Typst subtree slug `{subtree_slug}` on {}",
+                            tag_location(),
                         ));
                     }
                     (subtree_slug, false)
@@ -196,7 +212,8 @@ fn parse_typst_html(
                     subtree_sections,
                     used_slugs,
                     anonymous_slugs,
-                    true,
+                    None,
+                    html_offset + span.body_start,
                 )
                 .wrap_err_with(|| {
                     eyre!(
@@ -261,7 +278,8 @@ fn parse_typst_sections_from_html(
         &mut subtree_sections,
         &mut used_slugs,
         &mut anonymous_slugs,
-        true,
+        None,
+        0,
     )?;
 
     let mut sections = vec![(source_slug, UnresolvedSection { metadata, content })];

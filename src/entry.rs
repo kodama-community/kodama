@@ -183,7 +183,14 @@ impl BuiltinMeta {
     /// `Ok(false)` when it is not (the caller should treat it as fancy/custom).
     pub fn assign(&mut self, key: &str, value: &str, slug: Slug) -> eyre::Result<bool> {
         match key {
-            KEY_SLUG => self.slug = Some(Slug::new(value)),
+            KEY_SLUG => {
+                if value != slug.as_str() {
+                    return Err(eyre!(
+                        "cannot override generated section slug `{slug}` with metadata `slug: {value}`; rename the source file or set the subtree's slug instead"
+                    ));
+                }
+                self.slug = Some(slug);
+            }
             KEY_EXT => self.ext = Some(value.to_string()),
             KEY_PARENT => self.parent = Some(Slug::new(value)),
             KEY_PAGE_TITLE => self.page_title = Some(value.to_string()),

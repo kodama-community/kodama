@@ -5,7 +5,10 @@
 use camino::{Utf8Path, Utf8PathBuf};
 use eyre::WrapErr;
 
-use crate::{cli::upgrade::upgrade_content, environment, path_utils};
+use crate::{
+    cli::{output::stderrln, upgrade::upgrade_content},
+    environment, path_utils,
+};
 
 /// Best-effort check for files that may need an explicit `kodama upgrade`.
 ///
@@ -15,8 +18,9 @@ use crate::{cli::upgrade::upgrade_content, environment, path_utils};
 /// unchanged files skip the content comparison entirely.
 pub fn check_upgrade_hints() {
     if let Err(err) = check_upgrade_hints_inner() {
-        color_print::ceprintln!(
-            "<dim>[upgrade] Warning: failed to check for outdated files: {err:#}</>"
+        stderrln!(
+            "<dim>[upgrade] Warning: failed to check for outdated files: {:#}</>",
+            err
         );
     }
 }
@@ -32,7 +36,7 @@ fn check_config_hint() -> eyre::Result<()> {
         return Ok(());
     };
     if check_outdated_with(path.as_path(), "config", is_config_up_to_date)? {
-        color_print::ceprintln!(
+        stderrln!(
             "<y>[upgrade] Hint: config file `{}` is missing configuration introduced by this version.\n<y>  Run `kodama upgrade config` to update it.</>",
             path_utils::pretty_path(path.as_path())
         );
@@ -44,7 +48,7 @@ fn check_kodama_typ_hint() -> eyre::Result<()> {
     let path = environment::trees_dir().join("_lib").join("kodama.typ");
     let bundled = crate::typst::cli::KODAMA_TYP;
     if check_outdated_with(path.as_path(), "kodama-typ", |content| content == bundled)? {
-        color_print::ceprintln!(
+        stderrln!(
             "<y>[upgrade] Hint: Typst library `{}` differs from the version bundled with Kodama.\n<y>  Run `kodama upgrade typst-lib` to sync it.</>",
             path_utils::pretty_path(path.as_path())
         );
@@ -118,7 +122,7 @@ fn read_marker(path: &Utf8Path) -> Option<environment::SourceMeta> {
 fn write_marker(path: &Utf8Path, meta: environment::SourceMeta) {
     let content = format!("{}:{}", meta.modified_ns, meta.size);
     if let Err(err) = std::fs::write(path, content) {
-        color_print::ceprintln!(
+        stderrln!(
             "<dim>[upgrade] Warning: failed to write hint marker `{}`: {}</>",
             path,
             err

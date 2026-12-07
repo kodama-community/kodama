@@ -5,9 +5,10 @@
 use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 
 use camino::Utf8PathBuf;
-use eyre::eyre;
+use eyre::{eyre, WrapErr};
 
 use crate::{
+    cli::output::stderrln,
     config::{self, Config},
     path_utils,
 };
@@ -62,7 +63,7 @@ fn read_environment<R>(lock: &RwLock<Environment>, f: impl FnOnce(&Environment) 
     match lock.read() {
         Ok(env) => f(&env),
         Err(poisoned) => {
-            color_print::ceprintln!(
+            stderrln!(
                 "<y>Warning: environment read lock is poisoned; continuing with recovered state.</>"
             );
             let env = poisoned.into_inner();
@@ -77,7 +78,7 @@ fn write_environment(lock: &RwLock<Environment>, environment: Environment) {
             *env = environment;
         }
         Err(poisoned) => {
-            color_print::ceprintln!(
+            stderrln!(
                 "<y>Warning: environment write lock is poisoned; replacing with recovered state.</>"
             );
             let mut env = poisoned.into_inner();
@@ -88,7 +89,7 @@ fn write_environment(lock: &RwLock<Environment>, environment: Environment) {
 
 fn environment_lock(warn_if_uninitialized: bool) -> &'static RwLock<Environment> {
     if warn_if_uninitialized && ENVIRONMENT.get().is_none() {
-        color_print::ceprintln!(
+        stderrln!(
             "<y>Warning: environment accessed before initialization; using default configuration.</>"
         );
     }
@@ -227,7 +228,8 @@ pub fn init_environment(source: &config::ConfigSource, build_mode: BuildMode) ->
             update_environment(Environment {
                 root: root.to_owned(),
                 source: Some(source.clone()),
-                config: config::parse_config(&toml)?,
+                config: config::parse_config(&toml)
+                    .wrap_err_with(|| eyre!("invalid configuration in `{config_path}`"))?,
                 build_mode,
             });
         }
@@ -311,7 +313,7 @@ fn lock_test_env_mutex() -> std::sync::MutexGuard<'static, ()> {
     match test_env_mutex().lock() {
         Ok(guard) => guard,
         Err(poisoned) => {
-            color_print::ceprintln!(
+            stderrln!(
                 "<y>Warning: test environment mutex is poisoned; continuing with recovered state.</>"
             );
             poisoned.into_inner()

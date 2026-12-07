@@ -182,7 +182,7 @@ fn with_serve_session<R>(
     match lock.lock() {
         Ok(mut guard) => f(&mut guard),
         Err(poisoned) => {
-            color_print::ceprintln!(
+            crate::cli::output::stderrln!(
                 "<y>Warning: serve session lock is poisoned; continuing with recovered state.</>"
             );
             let mut guard = poisoned.into_inner();

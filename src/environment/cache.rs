@@ -60,7 +60,7 @@ pub fn ensure_cache_version() -> eyre::Result<()> {
         .wrap_err_with(|| eyre!("failed to write cache version file `{}`", version_path))?;
 
     if current.is_some() {
-        color_print::ceprintln!(
+        crate::cli::output::stderrln!(
             "<dim>[cache] Cache layout changed. Cleared \"{}\" and \"{}\".</>",
             super::HASH_DIR_NAME,
             super::ENTRY_DIR_NAME

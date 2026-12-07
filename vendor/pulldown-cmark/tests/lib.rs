@@ -5,19 +5,15 @@ use pulldown_cmark::{Options, Parser};
 #[rustfmt::skip]
 mod suite;
 
-#[inline(never)]
-pub fn test_markdown_html(
+fn suite_parser(
     input: &str,
-    output: &str,
     smart_punct: bool,
     metadata_blocks: bool,
     old_footnotes: bool,
     _subscript: bool, // Kept for the vendored generated test calls.
     wikilinks: bool,
     deflists: bool,
-) {
-    let mut s = String::new();
-
+) -> Parser<'_> {
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_MATH);
     opts.insert(Options::ENABLE_TABLES);
@@ -44,12 +40,71 @@ pub fn test_markdown_html(
         opts.insert(Options::ENABLE_DEFINITION_LIST);
     }
 
-    let p = Parser::new_ext(input, opts);
-    pulldown_cmark::html::push_html(&mut s, p);
+    Parser::new_ext(input, opts)
+}
 
-    // normalizing the HTML using html5ever may hide actual errors
-    // assert_eq!(html_standardize(output), html_standardize(&s));
-    assert_eq!(html_standardize(output), html_standardize(&s));
+#[inline(never)]
+#[track_caller]
+pub fn test_markdown_html(
+    input: &str,
+    output: &str,
+    smart_punct: bool,
+    metadata_blocks: bool,
+    old_footnotes: bool,
+    subscript: bool,
+    wikilinks: bool,
+    deflists: bool,
+) {
+    let mut parser = suite_parser(
+        input,
+        smart_punct,
+        metadata_blocks,
+        old_footnotes,
+        subscript,
+        wikilinks,
+        deflists,
+    );
+    // Parse to completion first: an early end from the infallible iterator
+    // could otherwise let partial output match the expected HTML.
+    let events =
+        std::iter::from_fn(|| parser.try_next().transpose()).collect::<Result<Vec<_>, _>>();
+    let actual = events.map(|events| {
+        let mut html = String::new();
+        pulldown_cmark::html::push_html(&mut html, events.into_iter());
+        html_standardize(&html)
+    });
+    assert_eq!(
+        actual.map_err(|err| err.to_string()),
+        Ok(html_standardize(output))
+    );
+}
+
+#[track_caller]
+pub fn test_markdown_error(
+    input: &str,
+    expected: &str,
+    smart_punct: bool,
+    metadata_blocks: bool,
+    old_footnotes: bool,
+    subscript: bool,
+    wikilinks: bool,
+    deflists: bool,
+) {
+    let mut parser = suite_parser(
+        input,
+        smart_punct,
+        metadata_blocks,
+        old_footnotes,
+        subscript,
+        wikilinks,
+        deflists,
+    );
+    let result = std::iter::from_fn(|| parser.try_next().transpose())
+        .try_for_each(|event| event.map(|_| ()));
+    assert_eq!(
+        result.map_err(|err| err.to_string()),
+        Err(expected.to_owned())
+    );
 }
 
 fn html_standardize(s: &str) -> String {

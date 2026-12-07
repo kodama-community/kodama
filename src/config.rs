@@ -243,6 +243,21 @@ mod test {
     }
 
     #[test]
+    fn test_suffix_rejects_path_separators_with_line() {
+        for key in ["markdown", "typst", "typst-lib"] {
+            for value in ["bad/suffix", r"bad\suffix"] {
+                let toml = format!("[suffix]\n{key} = '{value}'\n");
+                let error = crate::config::parse_config(&toml).unwrap_err().to_string();
+                assert!(
+                    error.contains("must not contain path separators"),
+                    "{error}"
+                );
+                assert!(error.contains("line 2") && error.contains(key), "{error}");
+            }
+        }
+    }
+
+    #[test]
     fn test_suffix_rejects_empty_markdown_or_typst() {
         let toml = r#"
             [suffix]

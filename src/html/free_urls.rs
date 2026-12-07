@@ -31,8 +31,10 @@ pub fn resource(target: &str, source: Slug) -> String {
     let mut base = Url::parse(ORIGIN).unwrap();
     base.set_path(&format!("{}.md", source));
     match base.join(target) {
-        Ok(url) => format!("{PREFIX}{}", &url[url::Position::BeforePath..]),
-        Err(_) => target.to_string(),
+        Ok(url) if url.origin() == base.origin() => {
+            format!("{PREFIX}{}", &url[url::Position::BeforePath..])
+        }
+        _ => target.to_string(),
     }
 }
 
@@ -101,16 +103,20 @@ pub fn render(html: &str, page: Slug) -> String {
             let Ok(url) = base.join(&target) else {
                 return capture[0].to_string();
             };
-            let relative = base.make_relative(&url).unwrap();
+            // The marker can also occur in author-provided HTML; a target that
+            // cannot be made relative is not an internal page or resource.
+            let Some(relative) = base.make_relative(&url) else {
+                return capture[0].to_string();
+            };
             let relative = if relative.is_empty() {
-                base.path().rsplit('/').next().unwrap().to_string()
+                base.path().rsplit('/').next().unwrap_or(base.path())
             } else {
-                relative
+                &relative
             };
             format!(
                 r#"{}="{}""#,
                 &capture[1],
-                htmlize::escape_attribute(&relative)
+                htmlize::escape_attribute(relative)
             )
         })
         .into_owned()

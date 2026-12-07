@@ -1,4 +1,4 @@
-use super::test_markdown_html;
+use crate::{test_markdown_error, test_markdown_html};
 
 #[test]
 fn math_test_1() {
@@ -163,7 +163,6 @@ fn math_test_11() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 206..207: unclosed delimiter \"*\"")]
 fn math_test_12() {
     let original = r##"these are not math texts: $ y=x$, $y=x $, $
 y=x$ and $y=x
@@ -176,7 +175,8 @@ While displays can start with whitespace, {${
 they should not allow inlines to do that $$2 +
 $*$
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 206..207: unclosed delimiter \"*\"";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]

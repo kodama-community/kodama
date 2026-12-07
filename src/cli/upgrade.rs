@@ -5,7 +5,7 @@
 use camino::{Utf8Path, Utf8PathBuf};
 use eyre::{eyre, WrapErr};
 
-use crate::config;
+use crate::{cli::output::stdout_line, config};
 
 #[derive(clap::Args)]
 pub struct UpgradeCommand {
@@ -77,10 +77,9 @@ fn run_upgrade_all(command: &UpgradeAllCommand) -> eyre::Result<()> {
     print_config_upgrade_message(
         upgraded.source_path.as_path(),
         upgraded.output_path.as_path(),
-    );
+    )?;
     let typ_path = sync_kodama_typ(upgraded.output_path.as_path(), &upgraded.config)?;
-    println!("Synced Typst library: {}", typ_path);
-    Ok(())
+    stdout_line(format_args!("Synced Typst library: {typ_path}"))
 }
 
 fn run_upgrade_config(command: &UpgradeConfigCommand) -> eyre::Result<()> {
@@ -88,8 +87,7 @@ fn run_upgrade_config(command: &UpgradeConfigCommand) -> eyre::Result<()> {
     print_config_upgrade_message(
         upgraded.source_path.as_path(),
         upgraded.output_path.as_path(),
-    );
-    Ok(())
+    )
 }
 
 fn run_upgrade_typst_lib(command: &UpgradeTypstLibCommand) -> eyre::Result<()> {
@@ -102,18 +100,19 @@ fn run_upgrade_typst_lib(command: &UpgradeTypstLibCommand) -> eyre::Result<()> {
         )
     })?;
     let typ_path = sync_kodama_typ(source_path, &config)?;
-    println!("Synced Typst library: {}", typ_path);
-    Ok(())
+    stdout_line(format_args!("Synced Typst library: {typ_path}"))
 }
 
-fn print_config_upgrade_message(source_path: &camino::Utf8Path, output_path: &camino::Utf8Path) {
+fn print_config_upgrade_message(
+    source_path: &Utf8Path,
+    output_path: &Utf8Path,
+) -> eyre::Result<()> {
     if output_path == source_path {
-        println!("Upgraded config at: {}", output_path);
+        stdout_line(format_args!("Upgraded config at: {output_path}"))
     } else {
-        println!(
-            "Upgraded config from \"{}\" to \"{}\"",
-            source_path, output_path
-        );
+        stdout_line(format_args!(
+            "Upgraded config from \"{source_path}\" to \"{output_path}\""
+        ))
     }
 }
 
@@ -129,7 +128,8 @@ fn upgrade_config_file(
 ) -> eyre::Result<UpgradedConfig> {
     let source_path = Utf8PathBuf::from(config_path);
     let source = config::read_config_file(&source_path)?;
-    let (upgraded, upgraded_config) = upgrade_content(&source)?;
+    let (upgraded, upgraded_config) = upgrade_content(&source)
+        .wrap_err_with(|| eyre!("failed to upgrade configuration in `{source_path}`"))?;
 
     let output_path = output_path
         .map(Utf8PathBuf::from)

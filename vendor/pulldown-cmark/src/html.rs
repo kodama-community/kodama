@@ -521,8 +521,7 @@ where
 /// use pulldown_cmark::{html, Parser};
 ///
 /// let markdown_str = r#"
-/// hello
-/// =====
+/// ## hello
 ///
 /// * alpha
 /// * beta
@@ -561,8 +560,7 @@ where
 /// use std::io::Cursor;
 ///
 /// let markdown_str = r#"
-/// hello
-/// =====
+/// ## hello
 ///
 /// * alpha
 /// * beta
@@ -596,8 +594,7 @@ where
 /// use pulldown_cmark::{html, Parser};
 ///
 /// let markdown_str = r#"
-/// hello
-/// =====
+/// ## hello
 ///
 /// * alpha
 /// * beta

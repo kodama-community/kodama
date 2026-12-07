@@ -1,15 +1,41 @@
-use pulldown_cmark::{Options, Parser};
+use pulldown_cmark::{Event, Options, Parser};
 
-fn parse(md: &str) {
-    let parser = Parser::new(md);
-
-    for _ in parser {}
+#[track_caller]
+fn assert_parses(mut parser: Parser<'_>) {
+    let result = std::iter::from_fn(|| parser.try_next().transpose())
+        .try_for_each(|event| event.map(|_| ()));
+    assert_eq!(result.map_err(|err| err.to_string()), Ok(()));
 }
 
-fn parse_all_options(md: &str) {
-    let parser = Parser::new_ext(md, Options::all());
+#[track_caller]
+fn parse(md: &str) {
+    assert_parses(Parser::new(md));
+}
 
-    for _ in parser {}
+#[track_caller]
+fn parse_all_options(md: &str) {
+    assert_parses(Parser::new_ext(md, Options::all()));
+}
+
+#[test]
+fn invalid_emphasis_in_offset_iter() {
+    let mut parser = Parser::new("é\n\n*oops").into_offset_iter();
+    let mut saw_text = false;
+    let result = std::iter::from_fn(|| parser.try_next().transpose()).try_for_each(|item| {
+        item.map(|(event, range)| {
+            if let Event::Text(text) = event {
+                assert_eq!(text.as_ref(), "é");
+                assert_eq!(range, 0..2);
+                saw_text = true;
+            }
+        })
+    });
+    assert!(saw_text, "expected text before the parse error");
+    assert_eq!(
+        result.map_err(|err| err.to_string()),
+        Err("invalid emphasis at bytes 4..5: unclosed delimiter \"*\"".to_owned()),
+    );
+    assert!(matches!(parser.try_next(), Ok(None)));
 }
 
 #[test]
@@ -88,10 +114,10 @@ fn test_fuzzer_input_12() {
 #[test]
 fn test_fuzzer_input_13() {
     // Does not fail with Options::all():
-    Parser::new_ext(
+    assert_parses(Parser::new_ext(
         ".\r> ^](\r\u{c}\r\0\0\r.\r[^\0\0\\\0\0\0^^^^^]",
         Options::ENABLE_FOOTNOTES,
-    );
+    ));
 }
 
 #[test]

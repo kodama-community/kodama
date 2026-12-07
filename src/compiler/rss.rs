@@ -256,18 +256,18 @@ fn is_leap_year(year: u32) -> bool {
 }
 
 fn day_of_week(year: u32, month: u8, day: u8) -> usize {
-    let mut y = year as i32;
-    let mut m = month as i32;
+    let mut y = i64::from(year);
+    let mut m = i64::from(month);
     if m < 3 {
         y -= 1;
         m += 12;
     }
 
-    let q = day as i32;
-    let k = y % 100;
-    let j = y / 100;
-    let h = (q + ((13 * (m + 1)) / 5) + k + (k / 4) + (j / 4) + (5 * j)) % 7;
-    ((h + 6) % 7) as usize
+    let q = i64::from(day);
+    let k = y.rem_euclid(100);
+    let j = y.div_euclid(100);
+    let h = q + (13 * (m + 1)) / 5 + k + k / 4 + j.div_euclid(4) + 5 * j;
+    (h + 6).rem_euclid(7) as usize
 }
 
 fn weekday_name(index: usize) -> &'static str {

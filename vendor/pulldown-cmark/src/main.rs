@@ -22,15 +22,23 @@
 
 #![forbid(unsafe_code)]
 
-use pulldown_cmark::{html, BrokenLink, Options, Parser};
+use pulldown_cmark::{html, BrokenLink, Options, ParseError, Parser};
 
 use std::env;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-fn dry_run(text: &str, opts: Options, broken_links: &mut Vec<BrokenLink<'static>>) {
-    let p = Parser::new_with_broken_link_callback(
+fn invalid_markdown(error: ParseError) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error)
+}
+
+fn dry_run(
+    text: &str,
+    opts: Options,
+    broken_links: &mut Vec<BrokenLink<'static>>,
+) -> io::Result<()> {
+    let mut parser = Parser::new_with_broken_link_callback(
         text,
         opts,
         Some(|link: BrokenLink<'_>| {
@@ -38,12 +46,20 @@ fn dry_run(text: &str, opts: Options, broken_links: &mut Vec<BrokenLink<'static>
             None
         }),
     );
-    let count = p.count();
+    let mut count = 0;
+    while parser.try_next().map_err(invalid_markdown)?.is_some() {
+        count += 1;
+    }
     println!("{} events", count);
+    Ok(())
 }
 
-fn print_events(text: &str, opts: Options, broken_links: &mut Vec<BrokenLink<'static>>) {
-    let parser = Parser::new_with_broken_link_callback(
+fn print_events(
+    text: &str,
+    opts: Options,
+    broken_links: &mut Vec<BrokenLink<'static>>,
+) -> io::Result<()> {
+    let mut parser = Parser::new_with_broken_link_callback(
         text,
         opts,
         Some(|link: BrokenLink<'_>| {
@@ -52,10 +68,11 @@ fn print_events(text: &str, opts: Options, broken_links: &mut Vec<BrokenLink<'st
         }),
     )
     .into_offset_iter();
-    for (event, range) in parser {
+    while let Some((event, range)) = parser.try_next().map_err(invalid_markdown)? {
         println!("{:?}: {:?}", range, event);
     }
     println!("EOF");
+    Ok(())
 }
 
 fn brief(program: &str) -> String {
@@ -156,30 +173,24 @@ pub fn main() -> std::io::Result<()> {
         opts.insert(Options::ENABLE_WIKILINKS);
     }
 
+    let render = if matches.opt_present("events") {
+        print_events
+    } else if matches.opt_present("dry-run") {
+        dry_run
+    } else {
+        pulldown_cmark
+    };
     let mut input = String::new();
     let mut broken_links = vec![];
-    if !&matches.free.is_empty() {
-        for filename in &matches.free {
-            let real_path = PathBuf::from(filename);
-            let mut f = File::open(&real_path).expect("file not found");
-            f.read_to_string(&mut input)
-                .expect("something went wrong reading the file");
-            if matches.opt_present("events") {
-                print_events(&input, opts, &mut broken_links);
-            } else if matches.opt_present("dry-run") {
-                dry_run(&input, opts, &mut broken_links);
-            } else {
-                pulldown_cmark(&input, opts, &mut broken_links);
-            }
-        }
+    if matches.free.is_empty() {
+        io::stdin().lock().read_to_string(&mut input)?;
+        render(&input, opts, &mut broken_links)?;
     } else {
-        let _ = io::stdin().lock().read_to_string(&mut input);
-        if matches.opt_present("events") {
-            print_events(&input, opts, &mut broken_links);
-        } else if matches.opt_present("dry-run") {
-            dry_run(&input, opts, &mut broken_links);
-        } else {
-            pulldown_cmark(&input, opts, &mut broken_links);
+        for filename in &matches.free {
+            input.clear();
+            File::open(PathBuf::from(filename))?.read_to_string(&mut input)?;
+            render(&input, opts, &mut broken_links)
+                .map_err(|err| io::Error::new(err.kind(), format!("{filename}: {err}")))?;
         }
     }
 
@@ -197,8 +208,12 @@ pub fn main() -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn pulldown_cmark(input: &str, opts: Options, broken_links: &mut Vec<BrokenLink<'static>>) {
-    let mut p = Parser::new_with_broken_link_callback(
+pub fn pulldown_cmark(
+    input: &str,
+    opts: Options,
+    broken_links: &mut Vec<BrokenLink<'static>>,
+) -> io::Result<()> {
+    let mut parser = Parser::new_with_broken_link_callback(
         input,
         opts,
         Some(|link: BrokenLink<'_>| {
@@ -208,5 +223,14 @@ pub fn pulldown_cmark(input: &str, opts: Options, broken_links: &mut Vec<BrokenL
     );
     let stdio = io::stdout();
     let buffer = std::io::BufWriter::with_capacity(1024 * 1024, stdio.lock());
-    let _ = html::write_html_io(buffer, &mut p);
+    let mut error = None;
+    let events = std::iter::from_fn(|| match parser.try_next() {
+        Ok(event) => event,
+        Err(err) => {
+            error = Some(err);
+            None
+        }
+    });
+    html::write_html_io(buffer, events)?;
+    error.map_or(Ok(()), |err| Err(invalid_markdown(err)))
 }

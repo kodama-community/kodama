@@ -2,7 +2,7 @@
 // Released under the GPL-3.0 license as described in the file LICENSE.
 // Authors: Kokic (@kokic)
 
-use serde::{Deserialize, Serialize};
+use serde::{de, Deserialize, Deserializer, Serialize};
 
 use crate::slug::{SectionKind, SourceRole};
 
@@ -15,12 +15,27 @@ pub const DEFAULT_TYPST_LIB_SUFFIX: &str = "typ";
 #[serde(default, rename_all = "kebab-case")]
 pub struct Suffix {
     /// Suffix of markdown content documents (sections).
+    #[serde(deserialize_with = "deserialize_suffix")]
     pub markdown: String,
     /// Suffix of typst content documents (sections).
+    #[serde(deserialize_with = "deserialize_suffix")]
     pub typst: String,
     /// Suffix of typst library/resource files (compiled to SVG), kept distinct
     /// from the content suffixes so a file's role is unambiguous.
+    #[serde(deserialize_with = "deserialize_suffix")]
     pub typst_lib: String,
+}
+
+fn deserialize_suffix<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let suffix = String::deserialize(deserializer)?;
+    // PathBuf::set_extension panics on platform-specific path separators.
+    // Reject both spellings so site configurations work across platforms.
+    if suffix.contains(['/', '\\']) {
+        return Err(de::Error::custom(format_args!(
+            "file suffix {suffix:?} must not contain path separators"
+        )));
+    }
+    Ok(suffix)
 }
 
 impl Default for Suffix {

@@ -12,7 +12,7 @@ pub fn resolve(config: Option<&Utf8PathBuf>, free: bool) -> eyre::Result<ConfigS
     if free {
         let root = current_dir()?;
         if root.join(config::DEFAULT_CONFIG_PATH).is_file() {
-            color_print::ceprintln!(
+            crate::cli::output::stderrln!(
                 "<dim>[config] Ignoring `{}` because `--free` was given.</>",
                 config::DEFAULT_CONFIG_PATH
             );

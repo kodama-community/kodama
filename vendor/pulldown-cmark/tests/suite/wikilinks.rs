@@ -1,4 +1,4 @@
-use super::test_markdown_html;
+use crate::{test_markdown_error, test_markdown_html};
 
 #[test]
 fn wikilinks_test_1() {
@@ -223,11 +223,11 @@ fn wikilinks_test_20() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 9..11: unclosed delimiter \"**\"")]
 fn wikilinks_test_21() {
     let original = r##"emphasis **cross [[over** here]]
 "##;
-    test_markdown_html(original, "", false, false, false, false, true, false);
+    let expected = "invalid emphasis at bytes 9..11: unclosed delimiter \"**\"";
+    test_markdown_error(original, expected, false, false, false, false, true, false);
 }
 
 #[test]

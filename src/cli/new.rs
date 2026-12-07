@@ -7,6 +7,7 @@ use clap::Parser;
 use eyre::Context;
 
 use crate::{
+    cli::output::stdout_line,
     config::{self, kodama},
     environment, path_utils,
     slug::SectionKind,
@@ -51,7 +52,7 @@ pub fn new_site(command: &NewSiteCommand) -> eyre::Result<()> {
     }
 
     std::fs::create_dir_all(site_path).wrap_err("failed to create site directory")?;
-    println!("Created new site at: {}", site_path);
+    stdout_line(format_args!("Created new site at: {site_path}"))?;
 
     add_project_files(site_path, command.no_typst)?;
     Ok(())
@@ -122,8 +123,7 @@ pub fn new_config_inner(config_path: &Utf8Path) -> Result<(), eyre::Error> {
     let toml = toml::to_string(&config).wrap_err("failed to serialize default config")?;
 
     std::fs::write(config_path, toml).wrap_err("failed to create default config file")?;
-    println!("Created new config at: {}", config_path);
-    Ok(())
+    stdout_line(format_args!("Created new config at: {config_path}"))
 }
 
 pub const DEFAULT_SECTION_PATH: &str = "./index.typst";
@@ -238,9 +238,7 @@ fn new_section_inner(
 
     std::fs::write(&section_path, content)
         .map_err(|e| eyre::eyre!("failed to create section file: {}", e))?;
-    println!("Created new section at: {}", section_path);
-
-    Ok(())
+    stdout_line(format_args!("Created new section at: {section_path}"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,7 +297,11 @@ fn normalize_new_section_path(
 
     let section_ext = NewSectionExt::from_cli(format)?;
     let mut section_path = path.to_owned();
-    section_path.set_extension(section_ext.extension_without_dot());
+    if !section_path.set_extension(section_ext.extension_without_dot()) {
+        return Err(eyre::eyre!(
+            "invalid section path (missing file name): `{path}`"
+        ));
+    }
     Ok((section_path, section_ext))
 }
 
@@ -361,6 +363,35 @@ mod tests {
                 .expect("should preserve markdown path");
         assert_eq!(markdown_path, Utf8PathBuf::from("notes/foo.md"));
         assert_eq!(markdown_ext, NewSectionExt::Markdown);
+    }
+
+    #[test]
+    fn test_new_post_reports_invalid_config_suffix() {
+        let root = crate::test_io::case_dir("new-post-bad-suffix");
+        std::fs::create_dir_all(&root).unwrap();
+        let config = root.join("Kodama.toml");
+        std::fs::write(&config, "[suffix]\nmarkdown = 'nested/md'\n").unwrap();
+        let error = new_section_inner(
+            Utf8Path::new("notes/post"),
+            FORMAT_MARKDOWN,
+            DEFAULT_TEMPLATE,
+            &config,
+        )
+        .unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains(config.as_str()), "{message}");
+        assert!(message.contains("line 2"), "{message}");
+        assert!(message.contains("path separators"), "{message}");
+        assert!(!root.join("trees").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn test_normalize_new_section_path_rejects_missing_filename() {
+        let path = Utf8Path::new("notes/..");
+        let error = normalize_new_section_path(path, FORMAT_MARKDOWN).unwrap_err();
+        assert!(error.to_string().contains("missing file name"));
+        assert!(error.to_string().contains(path.as_str()));
     }
 
     #[test]

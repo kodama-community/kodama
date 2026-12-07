@@ -1,4 +1,4 @@
-use super::test_markdown_html;
+use crate::{test_markdown_error, test_markdown_html};
 
 #[test]
 fn metadata_blocks_test_1() {
@@ -13,13 +13,13 @@ another_field: 0
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 26..27: unclosed delimiter \"_\"")]
 fn metadata_blocks_test_2() {
     let original = r##"---
 title: example
 another_field: 0
 "##;
-    test_markdown_html(original, "", false, true, false, false, false, false);
+    let expected = "invalid emphasis at bytes 26..27: unclosed delimiter \"_\"";
+    test_markdown_error(original, expected, false, true, false, false, false, false);
 }
 
 #[test]
@@ -35,7 +35,6 @@ fn metadata_blocks_test_3() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 27..28: unclosed delimiter \"_\"")]
 fn metadata_blocks_test_4() {
     let original = r##"---
 
@@ -43,7 +42,8 @@ title: example
 another_field: 0
 ---
 "##;
-    test_markdown_html(original, "", false, true, false, false, false, false);
+    let expected = "invalid emphasis at bytes 27..28: unclosed delimiter \"_\"";
+    test_markdown_error(original, expected, false, true, false, false, false, false);
 }
 
 #[test]
@@ -76,7 +76,6 @@ another_field: 0
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 73..74: unclosed delimiter \"_\"")]
 fn metadata_blocks_test_7() {
     let original = r##"---    
 title: example
@@ -88,11 +87,11 @@ title: example
 another_field: 0
 ---
 "##;
-    test_markdown_html(original, "", false, true, false, false, false, false);
+    let expected = "invalid emphasis at bytes 73..74: unclosed delimiter \"_\"";
+    test_markdown_error(original, expected, false, true, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 75..76: unclosed delimiter \"_\"")]
 fn metadata_blocks_test_8() {
     let original = r##"---
 title: example
@@ -104,7 +103,8 @@ title: example
 another_field: 0
 ---a
 "##;
-    test_markdown_html(original, "", false, true, false, false, false, false);
+    let expected = "invalid emphasis at bytes 75..76: unclosed delimiter \"_\"";
+    test_markdown_error(original, expected, false, true, false, false, false, false);
 }
 
 #[test]

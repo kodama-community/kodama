@@ -1,4 +1,4 @@
-use super::test_markdown_html;
+use crate::{test_markdown_error, test_markdown_html};
 
 #[test]
 fn regression_test_1() {
@@ -503,13 +503,13 @@ fn regression_test_37() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 3..4: expected closing \"*\", found \"_\"; emphasis cannot be nested")]
 fn regression_test_38() {
     let original = r##"~~*_**__
 
 __a__
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 3..4: expected closing \"*\", found \"_\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1059,67 +1059,67 @@ fn regression_test_74() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 3..5: emphasis cannot be nested")]
 fn regression_test_75() {
     let original = r##"*~~__emphasis strike strong__~~* ~~*__strike emphasis strong__*~~
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 3..5: emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 3..5: emphasis cannot be nested")]
 fn regression_test_76() {
     let original = r##"*~~__emphasis strike strong__~~* ~~*__`strike emphasis strong code`__*~~
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 3..5: emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested")]
 fn regression_test_77() {
     let original = r##"*~~`emphasis strike code`~~* ~~*__strike emphasis strong__*~~
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested")]
 fn regression_test_78() {
     let original = r##"*~~`emphasis strike code`~~* ~~*__`strike emphasis strong code`__*~~
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 4..5: emphasis cannot be nested")]
 fn regression_test_79() {
     let original = r##"**~~_strong strike emphasis_~~** ~~*__strike emphasis strong__*~~
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 4..5: emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 4..5: emphasis cannot be nested")]
 fn regression_test_80() {
     let original = r##"**~~_strong strike emphasis_~~** ~~*__`strike emphasis strong code`__*~~
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 4..5: emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested")]
 fn regression_test_81() {
     let original = r##"**~~`strong strike code`~~** ~~*__strike emphasis strong__*~~
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested")]
 fn regression_test_82() {
     let original = r##"**~~`strong strike code`~~** ~~*__`strike emphasis strong code`__*~~
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1475,39 +1475,39 @@ fn regression_test_100() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 0..3: delimiter \"***\" must contain one or two characters")]
 fn regression_test_101() {
     let original = r##"***R]*-*
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 0..3: delimiter \"***\" must contain one or two characters";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 0..4: delimiter \"****\" must contain one or two characters")]
 fn regression_test_102() {
     let original = r##"****foo*bar*baz****
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 0..4: delimiter \"****\" must contain one or two characters";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"")]
 fn regression_test_103() {
     let original = r##";
 *
 %
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"")]
 fn regression_test_104() {
     let original = r##";
 * 
 %
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1603,11 +1603,11 @@ fn regression_test_110() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 1..4: delimiter \"***\" must contain one or two characters")]
 fn regression_test_111() {
     let original = r##"j***5*=*
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 1..4: delimiter \"***\" must contain one or two characters";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1690,7 +1690,6 @@ fn regression_test_113() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 103..104: expected closing \"_\", found \"*\"; emphasis cannot be nested")]
 fn regression_test_114() {
     let original = r##"Both of these two paragraphs are structurally the same, but the first one has
 an unmatched asterisk.
@@ -1701,19 +1700,19 @@ _*_
 _x_
 *{*{
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 103..104: expected closing \"_\", found \"*\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 4..5: expected closing \"**\", found \"*\"; emphasis cannot be nested")]
 fn regression_test_115() {
     let original = r##"**a.*.**a*.**.
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 4..5: expected closing \"**\", found \"*\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 1..2: expected closing \"_\", found \"*\"; emphasis cannot be nested")]
 fn regression_test_116() {
     let original = r##"_*__*_*
 
@@ -1723,7 +1722,8 @@ _*__-_-
 
 _*xx-_-
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 1..2: expected closing \"_\", found \"*\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1796,7 +1796,6 @@ fn regression_test_119() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 5..6: expected closing \"**\", found \"*\"; emphasis cannot be nested")]
 fn regression_test_120() {
     let original = r##">>**#*
 >
@@ -1811,7 +1810,8 @@ fn regression_test_120() {
 **#*|
 **#*
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 5..6: expected closing \"**\", found \"*\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2354,13 +2354,13 @@ fn regression_test_150() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"")]
 fn regression_test_151() {
     let original = r##"- *foo
   - - 
   baz*
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2466,12 +2466,12 @@ fn regression_test_157() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 6..7: unclosed delimiter \"*\"")]
 fn regression_test_158() {
     let original = r##"|
 -|- *
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 6..7: unclosed delimiter \"*\"";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2538,23 +2538,23 @@ fn regression_test_163() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"_\"")]
 fn regression_test_164() {
     let original = r##"- _t
   # test
   t_
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"_\"";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 3..4: expected closing \"*\", found \"_\"; emphasis cannot be nested")]
 fn regression_test_165() {
     let original = r##"* *_
   #
   N*
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 3..4: expected closing \"*\", found \"_\"; emphasis cannot be nested";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2912,14 +2912,14 @@ text          ">link</a></p>
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 10..13: delimiter \"___\" must contain one or two characters")]
 fn regression_test_194() {
     let original = r##"* _
 _**
   ___
   ^_
 "##;
-    test_markdown_html(original, "", false, false, false, false, false, false);
+    let expected = "invalid emphasis at bytes 10..13: delimiter \"___\" must contain one or two characters";
+    test_markdown_error(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -3200,7 +3200,6 @@ fn regression_test_209() {
 }
 
 #[test]
-#[should_panic(expected = "invalid emphasis at bytes 6..7: unclosed delimiter \"*\"")]
 fn regression_test_210() {
     let original = r##"- [x] * some text
 - [ ] > some text
@@ -3209,7 +3208,8 @@ fn regression_test_210() {
 - [ ]
   > some text
 "##;
-    test_markdown_html(original, "", false, false, false, false, true, false);
+    let expected = "invalid emphasis at bytes 6..7: unclosed delimiter \"*\"";
+    test_markdown_error(original, expected, false, false, false, false, true, false);
 }
 
 #[test]

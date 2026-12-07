@@ -24,6 +24,8 @@ use crate::unicode_symbols::{
     normalize_unicode_symbol, trailing_combining_mark_start, unicode_accent_command,
 };
 
+const MAX_COMBINING_ACCENTS: usize = 24;
+
 pub struct Parser {
     mode: Mode,
     gullet: MacroExpander,
@@ -81,6 +83,17 @@ impl Parser {
             next_token: None,
             leftright_depth: 0,
         }
+    }
+
+    fn with_nesting<T>(
+        &mut self,
+        loc: Option<SourceLocation>,
+        parse: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        let outer_loc = self.gullet.enter_nesting(loc, "LaTeX")?;
+        let result = parse(self);
+        self.gullet.leave_nesting(outer_loc);
+        result
     }
 
     fn fetch(&mut self) -> Result<Token, ParseError> {
@@ -150,13 +163,15 @@ impl Parser {
     }
 
     fn subparse(&mut self, tokens: Vec<Token>) -> Result<Vec<ParseNode>, ParseError> {
-        let old_token = self.next_token.clone();
-        self.consume();
-        self.gullet.push_token(Token::new("}", None));
-        self.gullet.push_tokens(tokens);
-        let result = self.subparse_inner();
-        self.next_token = old_token;
-        result
+        let loc = tokens.last().and_then(|token| token.loc.clone());
+        self.with_nesting(loc, |parser| {
+            let old_token = parser.next_token.take();
+            parser.gullet.push_token(Token::new("}", None));
+            parser.gullet.push_tokens(tokens);
+            let result = parser.subparse_inner();
+            parser.next_token = old_token;
+            result
+        })
     }
 
     fn subparse_inner(&mut self) -> Result<Vec<ParseNode>, ParseError> {
@@ -383,7 +398,8 @@ impl Parser {
         first: &crate::unicode_scripts::UnicodeScript,
     ) -> Result<(bool, Vec<Token>), ParseError> {
         let is_subscript = first.kind == UnicodeScriptKind::UnicodeSubscript;
-        let mut tokens: Vec<Token> = vec![Token::new(first.replacement.clone(), None)];
+        let loc = self.fetch()?.loc;
+        let mut tokens = vec![Token::new(first.replacement.clone(), loc)];
         self.consume();
         loop {
             let next = self.fetch()?;
@@ -391,7 +407,7 @@ impl Parser {
                 Some(script)
                     if (script.kind == UnicodeScriptKind::UnicodeSubscript) == is_subscript =>
                 {
-                    tokens.push(Token::new(script.replacement.clone(), None));
+                    tokens.push(Token::new(script.replacement.clone(), next.loc));
                     self.consume();
                     continue;
                 }
@@ -432,7 +448,9 @@ impl Parser {
         let text = first_token.text.clone();
         if text == "{" || text == "\\begingroup" {
             Ok(Some(AtomResult::EmitAtom(
-                self.parse_group_body(&first_token, &text)?,
+                self.with_nesting(first_token.loc.clone(), |parser| {
+                    parser.parse_group_body(&first_token, &text)
+                })?,
             )))
         } else {
             match self.parse_function(break_on_token_text, Some(name))? {
@@ -525,14 +543,16 @@ impl Parser {
                 loc: token.loc.clone(),
             });
         }
-        let (args, opt_args) = self.parse_arguments(&token.text, &func_data)?;
-        Ok(Some(AtomResult::EmitAtom(self.call_function(
-            &token.text,
-            args,
-            opt_args,
-            Some(token.clone()),
-            break_on_token_text.map(ToString::to_string),
-        )?)))
+        self.with_nesting(token.loc.clone(), |parser| {
+            let (args, opt_args) = parser.parse_arguments(&token.text, &func_data)?;
+            Ok(Some(AtomResult::EmitAtom(parser.call_function(
+                &token.text,
+                args,
+                opt_args,
+                Some(token.clone()),
+                break_on_token_text.map(ToString::to_string),
+            )?)))
+        })
     }
 
     fn call_function(
@@ -1428,7 +1448,7 @@ impl EnvironmentParser for Parser {
 /// Parses `input` into a `ParseNode` list using the given settings. When
 /// `settings.global_group` is set and `settings.macro_store` is present,
 /// macros defined during the parse (e.g. via `\newcommand`) are written back
-/// into the caller's store.
+/// into the caller's store. Excessively nested input returns a parse error.
 pub fn parse(input: &str, settings: &mut Settings) -> Result<Vec<ParseNode>, ParseError> {
     parse_with_specs(input, settings, &[], &[])
 }
@@ -1632,6 +1652,14 @@ fn apply_unicode_accents(
     base: ParseNode,
     accents: &str,
 ) -> Result<ParseNode, ParseError> {
+    // One lexer token can produce an arbitrarily deep chain of Accent nodes
+    // without recursing through parse_group or parse_function.
+    if accents.chars().nth(MAX_COMBINING_ACCENTS).is_some() {
+        return Err(ParseError::InvalidArgument {
+            message: format!("Too many combining accents (limit: {MAX_COMBINING_ACCENTS})"),
+            loc,
+        });
+    }
     let mut result = base;
     for accent in accents.chars() {
         let accent_text = accent.to_string();

@@ -19,6 +19,7 @@ mod expression;
 mod extra;
 mod geometry;
 mod layout;
+mod nesting;
 mod options;
 mod scripts;
 mod stretchy;
@@ -42,15 +43,16 @@ use tree::*;
 /// Render parsed math as KaTeX HTML, including the `katex` wrapper.
 ///
 /// Set `display_mode` consistently in the parser settings and this config.
-/// Returns an error for non-renderable AST nodes or invalid HTML attributes.
+/// Returns an error for excessive nesting, non-renderable AST nodes, or invalid HTML attributes.
 ///
 /// ```
-/// use katex_parser::{parse, render_html, HtmlRenderConfig, Settings};
+/// use tonic::{parse, render_html, HtmlRenderConfig, Settings};
 /// let nodes = parse(r"\sqrt{x^2 + y^2}", &mut Settings::new())?;
 /// let html = render_html(&nodes, HtmlRenderConfig::new())?;
-/// # Ok::<(), katex_parser::ParseError>(())
+/// # Ok::<(), tonic::ParseError>(())
 /// ```
 pub fn render(nodes: &[ParseNode], config: RenderConfig) -> Result<String, ParseError> {
+    nesting::check_nesting(nodes)?;
     let mut options = Options::new(config);
     let nodes = if let [ParseNode::Styling {
         style: StyleLevel::DisplayStyle,

@@ -14,11 +14,14 @@ mod html;
 mod line_index;
 mod markdown;
 mod ordered_map;
+mod panic_report;
 mod path_utils;
 mod slug;
 #[cfg(test)]
 mod test_io;
 mod typst;
+
+use std::{io::Write, process::ExitCode};
 
 use clap::{
     builder::{
@@ -98,7 +101,19 @@ enum Command {
     Upgrade(UpgradeCommand),
 }
 
-fn main() -> eyre::Result<()> {
+fn main() -> ExitCode {
+    panic_report::install();
+    match std::panic::catch_unwind(run) {
+        Ok(Ok(())) => ExitCode::SUCCESS,
+        Ok(Err(err)) => {
+            let _ = writeln!(std::io::stderr().lock(), "Error: {err:?}");
+            ExitCode::FAILURE
+        }
+        Err(_) => ExitCode::FAILURE, // The panic hook already reported the bug.
+    }
+}
+
+fn run() -> eyre::Result<()> {
     let cli = Cli::parse();
     match &cli.command {
         Command::New(NewCommandCli { command }) => match command {

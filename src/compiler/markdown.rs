@@ -4,11 +4,12 @@
 
 use std::{
     collections::{HashSet, VecDeque},
-    mem,
+    iter, mem,
 };
 
+use camino::Utf8PathBuf;
 use eyre::{eyre, WrapErr};
-use pulldown_cmark::Options;
+use pulldown_cmark::{Options, ParseError, Parser};
 
 use crate::{
     entry::HTMLMetaData,
@@ -26,10 +27,12 @@ use super::anonymous_slug::AnonymousSlugState;
 use super::subtree_slug::ensure_unique_section_slugs;
 use super::{section::LazyContent, HTMLContent, ParseDiagnostics, UnresolvedSection};
 
+mod source;
 mod subtree;
+pub(crate) use source::MarkdownLocation;
 use subtree::{
     apply_subtree_defaults, compose_subtree_source, extract_shared_reference_definitions,
-    extract_subtrees_nested, extract_subtrees_root, patch_root_subtree_embeds, SubtreeSpec,
+    extract_subtrees_nested, patch_root_subtree_embeds, SubtreeSpec,
 };
 
 pub const OPTIONS: Options = Options::ENABLE_MATH
@@ -44,35 +47,55 @@ pub const OPTIONS: Options = Options::ENABLE_MATH
     .union(Options::ENABLE_DEFINITION_LIST)
     .union(Options::ENABLE_HEADING_ATTRIBUTES);
 
-/// For Typst cases, see [`crate::compiler::typst::parse_typst`]
-pub fn initialize(slug: Slug) -> eyre::Result<String> {
-    let fullname = format!("{}.{}", slug, environment::markdown_suffix());
-    let markdown_path = input_path(&fullname);
-    std::fs::read_to_string(&markdown_path)
-        .wrap_err_with(|| eyre!("failed to read markdown file `{:?}`", markdown_path))
+fn markdown_path(slug: Slug) -> Utf8PathBuf {
+    input_path(format!("{}.{}", slug, environment::markdown_suffix()))
 }
 
 pub(crate) fn parse_markdown_sections(
     source_slug: Slug,
     diagnostics: &ParseDiagnostics,
 ) -> eyre::Result<Vec<(Slug, UnresolvedSection)>> {
-    let source = initialize(source_slug)?;
-    parse_markdown_sections_from_source(&source, source_slug, diagnostics)
+    let path = markdown_path(source_slug);
+    let source = std::fs::read_to_string(&path)
+        .wrap_err_with(|| eyre!("failed to read markdown file `{path}`"))?;
+    parse_markdown_sections_with_location(
+        &source,
+        source_slug,
+        diagnostics,
+        MarkdownLocation::new(path.as_std_path(), &source),
+    )
 }
 
+#[cfg(test)]
 pub(super) fn parse_markdown_sections_from_source(
     source: &str,
     source_slug: Slug,
     diagnostics: &ParseDiagnostics,
 ) -> eyre::Result<Vec<(Slug, UnresolvedSection)>> {
-    let extracted = extract_subtrees_root(source, source_slug)?;
+    let path = markdown_path(source_slug);
+    parse_markdown_sections_with_location(
+        source,
+        source_slug,
+        diagnostics,
+        MarkdownLocation::new(path.as_std_path(), source),
+    )
+}
+
+fn parse_markdown_sections_with_location(
+    source: &str,
+    source_slug: Slug,
+    diagnostics: &ParseDiagnostics,
+    location: MarkdownLocation<'_>,
+) -> eyre::Result<Vec<(Slug, UnresolvedSection)>> {
+    let extracted = extract_subtrees_nested(source, 0, source_slug, source_slug, location)?;
     let shared_reference_definitions = extract_shared_reference_definitions(&extracted.root_source);
 
-    let mut root = parse_markdown_source(
+    let mut root = parse_markdown_source_with_location(
         &extracted.root_source,
         source_slug,
         source_slug,
         diagnostics,
+        location.with_map(&extracted.root_source),
     )
     .wrap_err_with(|| eyre!("failed to parse root markdown section `{source_slug}`"))?;
     patch_root_subtree_embeds(&mut root, &extracted.subtrees)?;
@@ -93,8 +116,13 @@ pub(super) fn parse_markdown_sections_from_source(
     }
 
     while let Some((subtree, nested_base_slug)) = pending.pop_front() {
-        let extracted_nested =
-            extract_subtrees_nested(&subtree.body, nested_base_slug, subtree.source_slug)?;
+        let extracted_nested = extract_subtrees_nested(
+            &subtree.body,
+            subtree.body_start,
+            nested_base_slug,
+            subtree.source_slug,
+            location,
+        )?;
         let mut nested_subtrees = extracted_nested.subtrees;
         for nested in &mut nested_subtrees {
             nested.source_slug = subtree.source_slug;
@@ -106,12 +134,13 @@ pub(super) fn parse_markdown_sections_from_source(
             }
         }
         let subtree_source =
-            compose_subtree_source(&extracted_nested.root_source, &shared_reference_definitions);
-        let mut section = parse_markdown_source(
+            compose_subtree_source(extracted_nested.root_source, &shared_reference_definitions);
+        let mut section = parse_markdown_source_with_location(
             &subtree_source,
             subtree.slug,
             subtree.source_slug,
             diagnostics,
+            location.with_map(&subtree_source),
         )
         .wrap_err_with(|| {
             eyre!(
@@ -139,32 +168,42 @@ pub(super) fn parse_markdown_sections_from_source(
     Ok(sections)
 }
 
+#[cfg(test)]
 pub(super) fn parse_markdown_source(
     source: &str,
     slug: Slug,
     source_slug: Slug,
     diagnostics: &ParseDiagnostics,
 ) -> eyre::Result<UnresolvedSection> {
+    let path = markdown_path(source_slug);
+    parse_markdown_source_with_location(
+        source,
+        slug,
+        source_slug,
+        diagnostics,
+        MarkdownLocation::new(path.as_std_path(), source),
+    )
+}
+
+fn parse_markdown_source_with_location(
+    source: &str,
+    slug: Slug,
+    source_slug: Slug,
+    diagnostics: &ParseDiagnostics,
+    location: MarkdownLocation<'_>,
+) -> eyre::Result<UnresolvedSection> {
     let mut metadata = HTMLMetaData::with_slug_ext(slug, environment::markdown_suffix());
-
-    let events = pulldown_cmark::Parser::new_ext(source, OPTIONS);
-    let events = filter_raw_html(events, environment::allow_unsafe_html());
-
-    // Short-circuit on the first metadata error while keeping the stream lazy:
-    // once an error is recorded, no further events are emitted downstream.
-    let mut metadata_error: Option<eyre::Error> = None;
-    let events = Metadata::process(events, &mut metadata, diagnostics).filter_map(|event| {
-        if metadata_error.is_some() {
-            return None;
-        }
-        match event {
-            Ok(event) => Some(event),
-            Err(err) => {
-                metadata_error = Some(err);
-                None
-            }
-        }
+    let mut parser = Parser::new_ext(source, OPTIONS).into_offset_iter();
+    let events = iter::from_fn(|| {
+        parser
+            .try_next()
+            .map_err(|err| location.parse_error(0, err))
+            .transpose()
     });
+    let mut error = None;
+    let events = Metadata::process(events, &mut metadata, diagnostics, location);
+    let events = events.map_while(stop_at_error(&mut error)).fuse();
+    let events = filter_raw_html(events, environment::allow_unsafe_html());
     let content = {
         let events = crate::html::free_urls::images(events, source_slug);
         let events = Footnote::process(events, slug);
@@ -180,8 +219,8 @@ pub(super) fn parse_markdown_source(
         let events = Embed::process(events, resource_slug, diagnostics);
         normalize_html_content(to_contents(events, slug, diagnostics))
     };
-    if let Some(err) = metadata_error {
-        return Err(err).wrap_err("failed to parse metadata");
+    if let Some(err) = error {
+        return Err(err);
     }
 
     Ok(UnresolvedSection { metadata, content })
@@ -191,8 +230,11 @@ pub(crate) fn parse_spanned_markdown(
     markdown_input: &str,
     slug: Slug,
     diagnostics: &ParseDiagnostics,
-) -> HTMLContent {
-    let events = pulldown_cmark::Parser::new_ext(markdown_input, OPTIONS);
+) -> Result<HTMLContent, ParseError> {
+    let mut parser = Parser::new_ext(markdown_input, OPTIONS);
+    let mut error = None;
+    let events = iter::from_fn(|| parser.try_next().transpose());
+    let events = events.map_while(stop_at_error(&mut error)).fuse();
     let events = filter_raw_html(events, environment::allow_unsafe_html());
     let events = ignore_paragraph(events);
     let events = crate::html::free_urls::images(events, slug);
@@ -200,7 +242,19 @@ pub(crate) fn parse_spanned_markdown(
     let events = TypstImage::process(events, slug, diagnostics);
     let events = TextElaborator::process(events).with_enabled(environment::elaborate_cjk_text());
     let events = Embed::process(events, slug, diagnostics);
-    normalize_html_content(to_contents(events, slug, diagnostics))
+    let content = normalize_html_content(to_contents(events, slug, diagnostics));
+    error.map_or(Ok(content), Err)
+}
+
+/// Record the first parse error and stop sending events to the renderer.
+fn stop_at_error<T, E>(error: &mut Option<E>) -> impl FnMut(Result<T, E>) -> Option<T> + '_ {
+    |event| match event {
+        Ok(event) => Some(event),
+        Err(err) => {
+            *error = Some(err);
+            None
+        }
+    }
 }
 
 fn normalize_html_content(mut content: Vec<LazyContent>) -> HTMLContent {

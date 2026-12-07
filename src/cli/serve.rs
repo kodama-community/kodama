@@ -5,12 +5,12 @@
 use std::{io::Write, sync::OnceLock};
 
 use camino::Utf8PathBuf;
-use eyre::eyre;
+use eyre::{eyre, WrapErr};
 
 use crate::{
     cli::build::{build_with_dirty, serve_rewrite_from_memory, BuildOptions},
     cli::config_arg,
-    cli::output::OutputControlArgs,
+    cli::output::{stderrln, stdout_line, with_stdout, OutputControlArgs},
     compiler::{CompileOutputs, DirtySet},
     environment::{self, BuildMode},
 };
@@ -85,9 +85,11 @@ fn print_preview_event(event: &str) -> eyre::Result<()> {
         "output": output_dir.as_str(),
         "reload": environment::reload_marker_path(output_dir.as_path()).as_str(),
     });
-    println!("{payload}");
-    std::io::stdout().flush()?;
-    Ok(())
+    with_stdout(|mut stdout| {
+        writeln!(stdout, "{payload}")?;
+        stdout.flush()
+    })
+    .wrap_err_with(|| eyre!("failed to emit preview event `{event}`"))
 }
 
 /// This function invoked the [`config::init_environment`] function to initialize the environment]
@@ -129,10 +131,13 @@ pub fn serve(command: &ServeCommand) -> eyre::Result<()> {
     });
 
     if !print_json {
-        print!("\x1B[2J\x1B[H");
-        std::io::stdout().flush()?;
+        with_stdout(|mut stdout| {
+            stdout.write_all(b"\x1B[2J\x1B[H")?;
+            stdout.flush()
+        })?;
     }
 
+    let mut dependency_paths = crate::cli::build::serve_dependency_paths()?;
     let mut serve = if command.no_server {
         None
     } else {
@@ -165,9 +170,8 @@ pub fn serve(command: &ServeCommand) -> eyre::Result<()> {
             crate::environment::theme_paths(),
         )
     };
-    let mut dependency_paths = crate::cli::build::serve_dependency_paths()?;
     let mut free_build_failed = false;
-    watch_paths(
+    let result = watch_paths(
         &watched_paths,
         assets_dir.as_path(),
         print_json,
@@ -176,7 +180,7 @@ pub fn serve(command: &ServeCommand) -> eyre::Result<()> {
                 print_preview_event("ready")?;
             }
             if let Some(banner) = &initial_banner {
-                println!("{banner}");
+                stdout_line(format_args!("{banner}"))?;
             }
             Ok(())
         },
@@ -201,7 +205,7 @@ pub fn serve(command: &ServeCommand) -> eyre::Result<()> {
                     .filter_map(|path| path.strip_prefix(&root_dir).ok().map(ToOwned::to_owned))
                     .collect();
                 if watch_stats {
-                    color_print::ceprintln!(
+                    stderrln!(
                         "<dim>[watch] Stats: total={}, dirty={}</>",
                         changed_paths.len(),
                         dirty_paths.len()
@@ -228,7 +232,7 @@ pub fn serve(command: &ServeCommand) -> eyre::Result<()> {
                 assets_dir_canonical.as_path(),
             );
             if watch_stats {
-                color_print::ceprintln!("<dim>{}</>", format_watch_change_stats(analysis.stats));
+                stderrln!("<dim>{}</>", format_watch_change_stats(analysis.stats));
             }
 
             let should_restart =
@@ -251,19 +255,15 @@ pub fn serve(command: &ServeCommand) -> eyre::Result<()> {
                     print_preview_event("rebuilt")?;
                 }
                 if let Some(child) = serve.as_mut() {
-                    color_print::ceprintln!(
-                        "<y>[watch] Config changed. Restarting serve process.</>"
-                    );
+                    stderrln!("<y>[watch] Config changed. Restarting serve process.</>");
                     child.kill();
                     serve = Some(spawn_serve_process()?);
                     if let Some(banner) = serve.as_ref().and_then(process::ServeHandle::banner) {
-                        println!("{banner}");
+                        stdout_line(format_args!("{banner}"))?;
                     }
                 }
             } else if !analysis.stats.has_effective_changes() {
-                color_print::ceprintln!(
-                    "<dim>[watch] Skip rebuild: no effective changes after filtering.</>"
-                );
+                stderrln!("<dim>[watch] Skip rebuild: no effective changes after filtering.</>");
             } else if analysis.stats.global_paths > 0 {
                 // Non-tree changes (theme/import/html snippets) may affect all pages globally.
                 // For tree changes in the same batch, update in-memory shallows first.
@@ -284,14 +284,14 @@ pub fn serve(command: &ServeCommand) -> eyre::Result<()> {
             }
             Ok(())
         },
-    )?;
+    );
 
-    // After watching process is done, stop the HTTP server.
+    // Stop the server even if watch setup or output failed.
     if let Some(mut child) = serve {
         child.kill();
     }
 
-    Ok(())
+    result
 }
 
 #[cfg(test)]

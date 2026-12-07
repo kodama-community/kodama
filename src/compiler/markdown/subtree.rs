@@ -8,6 +8,8 @@ use eyre::{eyre, WrapErr};
 
 use crate::{line_index::LineIndex, markdown::metadata, slug::Slug};
 
+use super::source::{MappedSource, MarkdownLocation};
+
 use crate::compiler::{
     anonymous_slug::{anonymous_slug_for, ANON_SUBTREE_ORDINAL_INITIAL},
     section::{LazyContent, SectionOption},
@@ -45,6 +47,7 @@ pub(super) struct SubtreeSpec {
     pub(super) tag: String,
     pub(super) slug: Slug,
     pub(super) body: String,
+    pub(super) body_start: usize,
     pub(super) placeholder_url: String,
     pub(super) option: SectionOption,
     pub(super) title: Option<String>,
@@ -56,7 +59,7 @@ pub(super) struct SubtreeSpec {
 
 #[derive(Debug)]
 pub(super) struct ExtractedSubtrees {
-    pub(super) root_source: String,
+    pub(super) root_source: MappedSource,
     pub(super) subtrees: Vec<SubtreeSpec>,
 }
 
@@ -80,42 +83,37 @@ struct CloseTagRange {
     end: usize,   // index of `>`
 }
 
-pub(super) fn compose_subtree_source(body: &str, shared_reference_definitions: &str) -> String {
-    if shared_reference_definitions.trim().is_empty() {
-        return body.to_string();
+pub(super) fn compose_subtree_source(body: MappedSource, shared: &MappedSource) -> MappedSource {
+    if shared.trim().is_empty() {
+        return body;
     }
-    let mut composed = String::with_capacity(body.len() + shared_reference_definitions.len() + 3);
-    composed.push_str(body.trim_end());
-    composed.push_str("\n\n");
-    composed.push_str(shared_reference_definitions.trim());
-    composed.push('\n');
+    let body_end = body.trim_end().len();
+    let shared_start = shared.len() - shared.trim_start().len();
+    let shared_end = shared.trim_end().len();
+    let mut composed = MappedSource::default();
+    composed.push_slice(&body, 0..body_end);
+    composed.push_generated("\n\n", body.original_offset(body_end));
+    composed.push_slice(shared, shared_start..shared_end);
+    composed.push_generated("\n", shared.original_offset(shared_end));
     composed
 }
 
-pub(super) fn extract_shared_reference_definitions(root_source: &str) -> String {
+pub(super) fn extract_shared_reference_definitions(root_source: &MappedSource) -> MappedSource {
+    let mut shared = MappedSource::default();
     let mut seen_labels = HashSet::new();
-    let mut definitions = Vec::new();
-    for (label, block) in collect_reference_definition_blocks(root_source) {
-        if seen_labels.insert(label) {
-            definitions.push(block);
-        }
-    }
-
-    if definitions.is_empty() {
-        String::new()
-    } else {
-        let mut shared = definitions.join("\n");
-        shared.push('\n');
-        shared
-    }
-}
-
-fn collect_reference_definition_blocks(source: &str) -> Vec<(String, String)> {
-    let mut blocks = Vec::new();
-    let mut lines = source.lines().peekable();
+    let mut lines = root_source
+        .split_inclusive('\n')
+        .scan(0, |offset, raw| {
+            let start = *offset;
+            *offset += raw.len();
+            // Keep the old LF normalization, but retain the original byte positions.
+            let line = raw.lines().next().unwrap_or_default();
+            Some((line, start..start + line.len()))
+        })
+        .peekable();
     let mut in_fence: Option<char> = None;
 
-    while let Some(line) = lines.next() {
+    while let Some((line, range)) = lines.next() {
         let trimmed = line.trim_start();
         if let Some(marker) = fenced_code_marker(trimmed) {
             if in_fence == Some(marker) {
@@ -133,20 +131,25 @@ fn collect_reference_definition_blocks(source: &str) -> Vec<(String, String)> {
             continue;
         };
 
-        let mut block = line.to_string();
-        while let Some(next) = lines.peek().copied() {
-            if !is_reference_definition_continuation(next) {
-                break;
+        let keep = seen_labels.insert(label);
+        let mut append_line = |range: std::ops::Range<usize>| {
+            if keep {
+                let end = range.end;
+                shared.push_slice(root_source, range);
+                shared.push_generated("\n", root_source.original_offset(end));
             }
-            block.push('\n');
-            block.push_str(next);
-            lines.next();
+        };
+        append_line(range);
+        while lines
+            .peek()
+            .is_some_and(|(line, _)| is_reference_definition_continuation(line))
+        {
+            let (_, range) = lines.next().unwrap();
+            append_line(range);
         }
-
-        blocks.push((label, block));
     }
 
-    blocks
+    shared
 }
 
 fn parse_reference_definition_label(line: &str) -> Option<String> {
@@ -184,66 +187,67 @@ fn fenced_code_marker(line: &str) -> Option<char> {
     (count >= 3).then_some(marker)
 }
 
-pub(super) fn extract_subtrees_root(
-    source: &str,
-    source_slug: Slug,
-) -> eyre::Result<ExtractedSubtrees> {
-    extract_subtrees_nested(source, source_slug, source_slug)
+#[cfg(test)]
+fn extract_subtrees_root(source: &str, source_slug: Slug) -> eyre::Result<ExtractedSubtrees> {
+    let path = format!("{source_slug}.md");
+    let location = MarkdownLocation::new(std::path::Path::new(&path), source);
+    extract_subtrees_nested(source, 0, source_slug, source_slug, location)
 }
 
 pub(super) fn extract_subtrees_nested(
     source: &str,
+    original_start: usize,
     current_slug: Slug,
     source_slug: Slug,
+    location: MarkdownLocation<'_>,
 ) -> eyre::Result<ExtractedSubtrees> {
-    let mut root_source = String::new();
+    let mut root_source = MappedSource::default();
     let mut subtrees = Vec::new();
     let mut cursor = 0;
+    let mut copied_until = 0;
     let index = LineIndex::new(source);
 
     while let Some(rel) = source[cursor..].find('<') {
         let lt = cursor + rel;
-        root_source.push_str(&source[cursor..lt]);
-
+        cursor = lt + 1;
         let Some(open_tag) = parse_open_tag(source, lt) else {
-            root_source.push('<');
-            cursor = lt + 1;
             continue;
         };
-
         if !is_subtree_tag(&open_tag.name) || open_tag.self_closing {
-            root_source.push('<');
-            cursor = lt + 1;
             continue;
         }
 
-        let attrs = parse_attrs(&open_tag.attrs)?;
+        let tag_offset = original_start + lt;
+        let attrs =
+            parse_attrs(&open_tag.attrs).map_err(|err| location.diagnostic(tag_offset, err))?;
 
         let Some(close_range) = find_matching_close_tag(source, open_tag.end + 1, &open_tag.name)
         else {
-            return Err(eyre!(
-                "unclosed subtree tag `<{} slug=\"...\">` in `{}`",
-                open_tag.name,
-                current_slug
+            return Err(location.diagnostic(
+                tag_offset,
+                format_args!("unclosed subtree tag `<{}>`", open_tag.name),
             ));
         };
 
         let option = parse_subtree_option(&attrs);
         let (slug, anonymous) = if let Some(raw_slug) = attrs.get("slug") {
             if raw_slug.trim().is_empty() {
-                return Err(eyre!(
-                    "invalid subtree tag `<{}>` in `{}`: `slug` cannot be empty",
-                    open_tag.name,
-                    current_slug
+                return Err(location.diagnostic(
+                    tag_offset,
+                    format_args!(
+                        "invalid subtree tag `<{}>`: `slug` cannot be empty",
+                        open_tag.name
+                    ),
                 ));
             }
             (
                 resolve_subtree_slug(current_slug, raw_slug).wrap_err_with(|| {
-                    eyre!(
-                        "invalid subtree tag `<{} slug=\"{}\">` in `{}`",
-                        open_tag.name,
-                        raw_slug,
-                        current_slug
+                    location.diagnostic(
+                        tag_offset,
+                        format_args!(
+                            "invalid subtree tag `<{} slug=\"{}\">`",
+                            open_tag.name, raw_slug
+                        ),
                     )
                 })?,
                 false,
@@ -257,9 +261,14 @@ pub(super) fn extract_subtrees_nested(
         let (line, col) = index.line_col_at(source, lt);
         let placeholder_url = format!("{SUBTREE_PLACEHOLDER_PREFIX}{}", subtrees.len());
 
-        root_source.push_str(&format!("\n[]({placeholder_url}#:embed)\n"));
+        root_source.push_original(&source[copied_until..lt], original_start + copied_until);
+        root_source.push_generated(
+            &format!("\n[]({placeholder_url}#:embed)\n"),
+            original_start + lt,
+        );
 
-        let body = source[open_tag.end + 1..close_range.start].to_string();
+        let body_offset = open_tag.end + 1;
+        let body = source[body_offset..close_range.start].to_string();
         let title = attrs.get("title").cloned();
         let taxon = attrs.get("taxon").cloned();
 
@@ -267,6 +276,7 @@ pub(super) fn extract_subtrees_nested(
             tag: open_tag.name,
             slug,
             body,
+            body_start: original_start + body_offset,
             placeholder_url,
             option,
             title,
@@ -277,9 +287,10 @@ pub(super) fn extract_subtrees_nested(
         });
 
         cursor = close_range.end + 1;
+        copied_until = cursor;
     }
 
-    root_source.push_str(&source[cursor..]);
+    root_source.push_original(&source[copied_until..], original_start + copied_until);
     Ok(ExtractedSubtrees {
         root_source,
         subtrees,
@@ -620,6 +631,12 @@ mod tests {
         slug::Slug,
     };
 
+    fn compose_test_subtree_source(spec: &SubtreeSpec, shared: &MappedSource) -> MappedSource {
+        let mut body = MappedSource::default();
+        body.push_original(&spec.body, spec.body_start);
+        compose_subtree_source(body, shared)
+    }
+
     #[test]
     fn test_extract_shared_reference_definitions_skips_fenced_code() {
         let source = r#"
@@ -652,7 +669,7 @@ mod tests {
 
         let extracted = extract_subtrees_root(source, Slug::new("book/index")).unwrap();
         let shared = extract_shared_reference_definitions(&extracted.root_source);
-        let subtree_source = compose_subtree_source(&extracted.subtrees[0].body, &shared);
+        let subtree_source = compose_test_subtree_source(&extracted.subtrees[0], &shared);
 
         let child = parse_markdown_source(
             &subtree_source,
@@ -681,7 +698,7 @@ mod tests {
 
         let extracted = extract_subtrees_root(source, Slug::new("book/index")).unwrap();
         let shared = extract_shared_reference_definitions(&extracted.root_source);
-        let subtree_source = compose_subtree_source(&extracted.subtrees[0].body, &shared);
+        let subtree_source = compose_test_subtree_source(&extracted.subtrees[0], &shared);
 
         let child = parse_markdown_source(
             &subtree_source,
@@ -713,7 +730,7 @@ mod tests {
 
         let extracted = extract_subtrees_root(source, Slug::new("book/index")).unwrap();
         let shared = extract_shared_reference_definitions(&extracted.root_source);
-        let subtree_source = compose_subtree_source(&extracted.subtrees[0].body, &shared);
+        let subtree_source = compose_test_subtree_source(&extracted.subtrees[0], &shared);
         let child = parse_markdown_source(
             &subtree_source,
             extracted.subtrees[0].slug,
@@ -798,8 +815,10 @@ mod tests {
         let source = "<remark>plain</remark>";
         let extracted = extract_subtrees_nested(
             source,
+            0,
             Slug::new("daily/surf"),
             Slug::new("daily-surf/windows-skill"),
+            MarkdownLocation::new(std::path::Path::new("source.md"), source),
         )
         .unwrap();
 

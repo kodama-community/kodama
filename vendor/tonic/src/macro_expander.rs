@@ -8,6 +8,7 @@ use crate::lexer::{Lexer, LexerReporter};
 use crate::macro_definition::{MacroArgument, MacroDefinition, MacroExpansion};
 use crate::namespace::Namespace;
 use crate::settings::Settings;
+use crate::source_location::SourceLocation;
 use crate::symbol_registry::is_registered_symbol;
 use crate::token::Token;
 
@@ -62,9 +63,16 @@ pub(crate) fn default_command_status(name: &str) -> ExternalCommandStatus {
     }
 }
 
+// Parsing can call macro expansion at any depth, and dynamic macros can expand
+// other tokens before their expansion is counted. Share one stack budget for
+// both kinds of recursion rather than allowing each to stack up independently.
+const MAX_NESTING: usize = 24;
+
 pub(crate) struct MacroExpander {
     pub(crate) settings: Settings,
     expansion_count: usize,
+    nesting: usize,
+    nesting_loc: Option<SourceLocation>,
     lexer: Lexer,
     pub(crate) macros: Namespace<MacroDefinition>,
     pub(crate) dynamic_macros: Namespace<MacroHandler>,
@@ -92,6 +100,8 @@ impl MacroExpander {
         MacroExpander {
             settings,
             expansion_count: 0,
+            nesting: 0,
+            nesting_loc: None,
             lexer: Lexer::new(input, report_nonstrict.clone()),
             macros: Namespace::new(builtin_static_macros(), initial_macros),
             dynamic_macros: Namespace::new(builtin_dynamic_macros(), HashMap::new()),
@@ -102,6 +112,28 @@ impl MacroExpander {
             math_symbol_group: Rc::new(default_math_symbol_group),
             macro_reporter: Rc::new(default_macro_reporter),
         }
+    }
+
+    pub(crate) fn enter_nesting(
+        &mut self,
+        loc: Option<SourceLocation>,
+        kind: &str,
+    ) -> Result<Option<SourceLocation>, ParseError> {
+        // Synthetic tokens may not have a span; fall back to an enclosing one.
+        let loc = loc.or_else(|| self.nesting_loc.clone());
+        if self.nesting >= MAX_NESTING {
+            return Err(ParseError::InvalidArgument {
+                message: format!("{kind} nesting exceeds the limit of {MAX_NESTING}"),
+                loc,
+            });
+        }
+        self.nesting += 1;
+        Ok(std::mem::replace(&mut self.nesting_loc, loc))
+    }
+
+    pub(crate) fn leave_nesting(&mut self, outer_loc: Option<SourceLocation>) {
+        self.nesting -= 1;
+        self.nesting_loc = outer_loc;
     }
 
     pub(crate) fn set_lexer_catcode(&mut self, char: &str, code: u8) {
@@ -321,7 +353,7 @@ impl MacroExpander {
         let expansion = if top_token.noexpand {
             None
         } else {
-            self.get_expansion(&top_token.text)?
+            self.get_expansion(&top_token)?
         };
         match expansion {
             None => {
@@ -448,41 +480,36 @@ impl MacroExpander {
         }
     }
 
-    fn get_expansion(&mut self, name: &str) -> Result<Option<MacroExpansion>, ParseError> {
+    fn get_expansion(&mut self, token: &Token) -> Result<Option<MacroExpansion>, ParseError> {
+        let name = &token.text;
         if name.len() == 1 && self.lexer.catcode(name).is_some_and(|code| code != 13) {
             return Ok(None);
         }
-        match self.dynamic_macros.get_current(name) {
-            Some(handler) => {
-                let handler = handler.clone();
-                let replacement = handler(self)?;
-                Ok(Some(self.resolve_replacement(replacement)?))
-            }
-            None => self.get_static_or_builtin_dynamic_expansion(name),
+        if let Some(handler) = self.dynamic_macros.get_current(name).cloned() {
+            return self.expand_dynamic_macro(token, handler).map(Some);
         }
-    }
-
-    fn get_static_or_builtin_dynamic_expansion(
-        &mut self,
-        name: &str,
-    ) -> Result<Option<MacroExpansion>, ParseError> {
         match self.macros.get(name) {
-            Some(definition) => match definition {
-                MacroDefinition::Text(expansion) => {
-                    let expansion = expansion.clone();
-                    Ok(Some(self.lex_macro_body(&expansion)?))
-                }
-                MacroDefinition::Expansion(expansion) => Ok(Some(expansion.clone())),
-            },
-            None => match self.dynamic_macros.get_builtin(name) {
-                Some(handler) => {
-                    let handler = handler.clone();
-                    let replacement = handler(self)?;
-                    Ok(Some(self.resolve_replacement(replacement)?))
-                }
+            Some(MacroDefinition::Text(expansion)) => {
+                let expansion = expansion.clone();
+                self.lex_macro_body(&expansion).map(Some)
+            }
+            Some(MacroDefinition::Expansion(expansion)) => Ok(Some(expansion.clone())),
+            None => match self.dynamic_macros.get_builtin(name).cloned() {
+                Some(handler) => self.expand_dynamic_macro(token, handler).map(Some),
                 None => Ok(None),
             },
         }
+    }
+
+    fn expand_dynamic_macro(
+        &mut self,
+        token: &Token,
+        handler: MacroHandler,
+    ) -> Result<MacroExpansion, ParseError> {
+        let outer_loc = self.enter_nesting(token.loc.clone(), "Macro expansion")?;
+        let result = handler(self);
+        self.leave_nesting(outer_loc);
+        self.resolve_replacement(result?)
     }
 
     pub(crate) fn is_defined(&self, name: &str) -> bool {

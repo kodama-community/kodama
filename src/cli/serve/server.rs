@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use camino::{Utf8Path, Utf8PathBuf};
-use eyre::eyre;
+use eyre::{eyre, WrapErr};
 
-use crate::environment;
+use crate::{cli::output::stderrln, environment};
 
 /// Default port the built-in server binds to, mirroring `miniserve`.
 const DEFAULT_PORT: u16 = 8080;
@@ -42,13 +42,15 @@ impl BuiltinServer {
     }
 
     fn spawn_with_listener(listener: TcpListener, output_dir: Utf8PathBuf) -> eyre::Result<Self> {
-        let addr = listener.local_addr()?;
+        let addr = listener
+            .local_addr()
+            .wrap_err("failed to read the built-in server address")?;
 
         let stop = Arc::new(AtomicBool::new(false));
-        let thread = std::thread::spawn({
-            let stop = Arc::clone(&stop);
-            move || accept_loop(listener, output_dir, stop)
-        });
+        let server_stop = Arc::clone(&stop);
+        let thread = std::thread::Builder::new()
+            .spawn(move || accept_loop(listener, output_dir, server_stop))
+            .wrap_err_with(|| format!("failed to start built-in server thread for {addr}"))?;
 
         Ok(Self {
             addr,
@@ -109,12 +111,20 @@ fn bind_listener() -> eyre::Result<TcpListener> {
 fn accept_loop(listener: TcpListener, output_dir: Utf8PathBuf, stop: Arc<AtomicBool>) {
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
-            Ok((stream, _)) => {
+            Ok((stream, peer)) => {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
                 let dir = output_dir.clone();
-                std::thread::spawn(move || handle_connection(stream, dir.as_path()));
+                if let Err(err) = std::thread::Builder::new()
+                    .spawn(move || handle_connection(stream, dir.as_path()))
+                {
+                    stderrln!(
+                        "<r>[serve] Failed to start a worker for {}: {}</>",
+                        peer,
+                        err
+                    );
+                }
             }
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,

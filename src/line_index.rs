@@ -11,8 +11,9 @@ pub struct LineIndex {
 impl LineIndex {
     pub fn new(source: &str) -> Self {
         let mut line_starts = vec![0];
-        for (offset, byte) in source.bytes().enumerate() {
-            if byte == b'\n' {
+        let bytes = source.as_bytes();
+        for (offset, &byte) in bytes.iter().enumerate() {
+            if byte == b'\n' || (byte == b'\r' && bytes.get(offset + 1) != Some(&b'\n')) {
                 line_starts.push(offset + 1);
             }
         }
@@ -20,8 +21,12 @@ impl LineIndex {
     }
 
     /// Return the 1-based `(line, col)` of the char at byte offset `idx`.
+    /// Offsets inside a UTF-8 character refer to the start of that character.
     pub fn line_col_at(&self, source: &str, idx: usize) -> (usize, usize) {
-        let idx = idx.min(source.len());
+        let mut idx = idx.min(source.len());
+        while !source.is_char_boundary(idx) {
+            idx -= 1;
+        }
         let line = self.line_starts.partition_point(|&start| start <= idx) - 1;
         let line_start = self.line_starts[line];
         let col = source[line_start..idx].chars().count() + 1;
@@ -46,8 +51,18 @@ mod tests {
 
         // Multi-byte chars advance the column by one char each.
         let cjk = "中文";
+        assert_eq!(index.line_col_at(source, 13), (3, 1));
         assert_eq!(index.line_col_at(source, 12 + cjk.len()), (3, 3));
         assert_eq!(index.line_col_at(source, source.len()), (4, 1));
+    }
+
+    #[test]
+    fn test_line_col_at_handles_markdown_line_endings() {
+        let source = "a\rb\r\nc\nd";
+        let index = LineIndex::new(source);
+        assert_eq!(index.line_col_at(source, 2), (2, 1));
+        assert_eq!(index.line_col_at(source, 5), (3, 1));
+        assert_eq!(index.line_col_at(source, 7), (4, 1));
     }
 
     #[test]

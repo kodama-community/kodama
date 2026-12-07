@@ -51,6 +51,10 @@ pub struct CompileState {
 
 type UnresolvedSections = HashMap<Slug, UnresolvedSection>;
 
+// Compiling, cloning and rendering embeds recurse over the section tree.
+// Bound both the call chain and the depth of already-compiled subtrees.
+const MAX_EMBED_DEPTH: usize = 64;
+
 pub fn compile_all(shallows: &UnresolvedSections) -> eyre::Result<CompileState> {
     compile_with_cache(shallows, true, None)
 }
@@ -147,6 +151,19 @@ impl CompileState {
         let Some(shallow) = shallows.get(&slug) else {
             return Ok(None);
         };
+        let metadata_slug = shallow.slug()?;
+        if metadata_slug != slug {
+            return Err(eyre!(
+                "section `{}` has mismatched metadata slug `{metadata_slug}` (expected `{slug}`)",
+                section_source(&shallow.metadata, slug),
+            ));
+        }
+        if self.compile_stack.len() > MAX_EMBED_DEPTH {
+            return Err(eyre!(
+                "maximum section embed depth ({MAX_EMBED_DEPTH}) exceeded while compiling `{}`",
+                section_source(&shallow.metadata, slug),
+            ));
+        }
 
         self.visiting.insert(slug);
         self.compile_stack.push(slug);
@@ -190,7 +207,7 @@ impl CompileState {
         spanned: &UnresolvedSection,
     ) -> eyre::Result<()> {
         let slug = spanned.slug()?;
-        let ext = spanned.ext()?;
+        spanned.ext()?;
         let mut children: SectionContents = vec![];
         let mut references: HashSet<Slug> = HashSet::new();
 
@@ -219,6 +236,13 @@ impl CompileState {
                                     )
                                 })?;
 
+                            if refered.embed_depth >= MAX_EMBED_DEPTH {
+                                return Err(eyre!(
+                                    "maximum section embed depth ({MAX_EMBED_DEPTH}) exceeded in `{}` while embedding `{}`",
+                                    section_source(&spanned.metadata, slug),
+                                    embed_content.url,
+                                ));
+                            }
                             if embed_content.option.details_open {
                                 references.extend(refered.references.iter().copied());
                             }
@@ -302,13 +326,13 @@ impl CompileState {
             ..Default::default()
         };
         if let Some(title) = &spanned.metadata.title {
-            metadata.title = Some(self.resolve_metadata_value(shallows, slug, ext, title)?);
+            metadata.title = Some(self.resolve_metadata_value(shallows, spanned, "title", title)?);
         }
         if let Some(taxon) = &spanned.metadata.taxon {
-            metadata.taxon = Some(self.resolve_metadata_value(shallows, slug, ext, taxon)?);
+            metadata.taxon = Some(self.resolve_metadata_value(shallows, spanned, "taxon", taxon)?);
         }
         for (key, value) in &spanned.metadata.custom {
-            let html = self.resolve_metadata_value(shallows, slug, ext, value)?;
+            let html = self.resolve_metadata_value(shallows, spanned, key, value)?;
             metadata.custom.insert(key.clone(), html);
         }
 
@@ -323,11 +347,24 @@ impl CompileState {
     fn resolve_metadata_value(
         &mut self,
         shallows: &UnresolvedSections,
-        slug: Slug,
-        ext: &str,
+        section: &UnresolvedSection,
+        key: &str,
         value: &HTMLContent,
     ) -> eyre::Result<String> {
-        let spanned = Self::metadata_to_section(value, slug, ext);
+        let slug = section.slug()?;
+        if let HTMLContent::Lazy(contents) = value {
+            if let Some(embed) = contents.iter().find_map(|content| match content {
+                LazyContent::Embed(embed) => Some(embed),
+                _ => None,
+            }) {
+                return Err(eyre!(
+                    "section embed `{}` is not allowed in metadata field `{key}` in `{}`; use a link instead",
+                    embed.url,
+                    section_source(&section.metadata, slug),
+                ));
+            }
+        }
+        let spanned = Self::metadata_to_section(value, slug, section.ext()?);
         self.compile_unresolved(shallows, &spanned)?;
         let compiled = self.compiled.get(&slug).ok_or_else(|| {
             eyre!(
@@ -439,6 +476,13 @@ impl CompileState {
         }
         parent
     }
+}
+
+fn section_source(metadata: &HTMLMetaData, slug: Slug) -> String {
+    let source = metadata.source_slug().unwrap_or(slug.as_str());
+    metadata
+        .ext()
+        .map_or_else(|| source.to_string(), |ext| format!("{source}.{ext}"))
 }
 
 /// Calculate the slug of a subsection referenced by the current file, from the `url` referencing

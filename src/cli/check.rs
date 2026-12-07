@@ -8,7 +8,10 @@ use camino::Utf8PathBuf;
 use eyre::{bail, eyre, WrapErr};
 
 use crate::{
-    cli::config_arg,
+    cli::{
+        config_arg,
+        output::{stderrln, stdout_line},
+    },
     compiler::{
         self, inline_typst,
         section::{HTMLContent, LazyContent, UnresolvedSection},
@@ -82,10 +85,9 @@ pub fn check(command: &CheckCommand) -> eyre::Result<()> {
         .count();
 
     let strict_note = if command.strict { " (strict mode)" } else { "" };
-    println!(
-        "Check result: {} error(s), {} warning(s), {} hint(s){}.",
-        errors, warnings, hints, strict_note
-    );
+    stdout_line(format_args!(
+        "Check result: {errors} error(s), {warnings} warning(s), {hints} hint(s){strict_note}."
+    ))?;
 
     if errors > 0 {
         bail!("check failed with {} error(s)", errors);
@@ -201,9 +203,9 @@ fn resolve_subsection_slug(current_slug: Slug, url: &str) -> Slug {
 fn print_diagnostic(diagnostic: &Diagnostic) {
     match diagnostic.severity {
         Severity::Fatal | Severity::Error => {
-            color_print::ceprintln!("<r>Error:</> {}", diagnostic.message)
+            stderrln!("<r>Error:</> {}", diagnostic.message)
         }
-        Severity::Warning => color_print::ceprintln!("<y>Warning:</> {}", diagnostic.message),
-        Severity::Hint => color_print::ceprintln!("<dim>Hint:</> {}", diagnostic.message),
+        Severity::Warning => stderrln!("<y>Warning:</> {}", diagnostic.message),
+        Severity::Hint => stderrln!("<dim>Hint:</> {}", diagnostic.message),
     }
 }

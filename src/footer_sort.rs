@@ -6,9 +6,14 @@ use std::cmp::Ordering;
 
 pub fn compare_values(sort_key: &str, left: &str, right: &str) -> Ordering {
     if sort_key == "date" {
-        if let (Some(left_date), Some(right_date)) = (parse_date(left), parse_date(right)) {
-            return left_date.cmp(&right_date);
-        }
+        // Comparing mixed pairs as strings would make this comparator non-transitive:
+        // recognized dates can have a different chronological and lexical order.
+        return match (parse_date(left), parse_date(right)) {
+            (Some(left_date), Some(right_date)) => left_date.cmp(&right_date),
+            (Some(_), None) => Ordering::Greater,
+            (None, Some(_)) => Ordering::Less,
+            (None, None) => left.cmp(right),
+        };
     }
 
     left.cmp(right)

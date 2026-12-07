@@ -9,6 +9,7 @@ use eyre::{eyre, WrapErr};
 use regex_lite::Regex;
 
 use crate::{
+    cli::output::{stderrln, stdout_line},
     environment, html, path_utils,
     typst::cache::{self as typst_cache, Dependencies, DependencyFile},
 };
@@ -27,11 +28,14 @@ pub fn write_to_inline_html<P: AsRef<Utf8Path>>(
         if let Ok(existed_html) = html_to_body_content(&existed_html) {
             typst_cache::record_dependencies(dependencies);
             if *crate::cli::build::verbose_skip() {
-                println!("Skip: {}", path_utils::pretty_path(typst_path.as_ref()));
+                stdout_line(format_args!(
+                    "Skip: {}",
+                    path_utils::pretty_path(typst_path.as_ref())
+                ))?;
             }
             return Ok(existed_html);
         }
-        color_print::ceprintln!(
+        stderrln!(
             "<y>Warning: cached HTML `{}` is malformed, recompiling.</>",
             path_utils::pretty_path(html_path.as_ref())
         );
@@ -49,10 +53,10 @@ pub fn write_to_inline_html<P: AsRef<Utf8Path>>(
     )?;
     typst_cache::record_dependencies(dependencies);
     if *crate::cli::build::verbose() {
-        println!(
+        stdout_line(format_args!(
             "Compiled to HTML: {}",
             path_utils::pretty_path(html_path.as_ref())
-        );
+        ))?;
     }
     Ok(html_body)
 }
@@ -261,7 +265,7 @@ fn to_html_string<P: AsRef<Utf8Path>>(
         .arg(format!("--root={}", root_dir))
         .args(["--input", &format!("path={}", rel_path)])
         .args(["--input", &format!("random={}", fastrand::i64(0..))])
-        .arg(full_path)
+        .arg(&full_path)
         .arg("-")
         .stdout(std::process::Stdio::piped());
     let dependencies = DependencyFile::new(&mut command, false)?;
@@ -271,10 +275,9 @@ fn to_html_string<P: AsRef<Utf8Path>>(
         Ok((String::from_utf8(output.stdout)?, dependencies.read()?))
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        failed_in_file(concat!(file!(), '#', line!()), rel_path.as_str(), stderr);
         Err(eyre!(
-            "typst html compilation failed for `{}`",
-            rel_path.as_str()
+            "Typst HTML compilation failed for `{full_path}` ({}):\n{stderr}",
+            output.status
         ))
     }
 }
@@ -312,12 +315,10 @@ fn source_to_html(src: &str) -> eyre::Result<String> {
         Ok(String::from_utf8(output.stdout)?)
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        color_print::ceprintln!(
-            "<r>Command failed in {}: \n  {}</>",
-            concat!(file!(), '#', line!()),
-            stderr
-        );
-        Err(eyre!("typst inline html compilation failed"))
+        Err(eyre!(
+            "Typst inline HTML compilation failed ({}):\n{stderr}",
+            output.status
+        ))
     }
 }
 
@@ -332,7 +333,10 @@ pub fn write_svg<P: AsRef<Utf8Path>>(typst_path: P, svg_path: P) -> eyre::Result
     {
         typst_cache::record_dependencies(dependencies);
         if *crate::cli::build::verbose_skip() {
-            println!("Skip: {}", path_utils::pretty_path(typst_path));
+            stdout_line(format_args!(
+                "Skip: {}",
+                path_utils::pretty_path(typst_path)
+            ))?;
         }
         return Ok(());
     }
@@ -352,26 +356,19 @@ pub fn write_svg<P: AsRef<Utf8Path>>(typst_path: P, svg_path: P) -> eyre::Result
         typst_cache::save_artifact(typst_path, svg_path, "svg", &dependencies)?;
         typst_cache::record_dependencies(dependencies);
         if *crate::cli::build::verbose() {
-            println!(
+            stdout_line(format_args!(
                 "Compiled to SVG: {}",
-                path_utils::pretty_path(Utf8Path::new(svg_path))
-            );
+                path_utils::pretty_path(svg_path)
+            ))?;
         }
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        failed_in_file(concat!(file!(), '#', line!()), full_path.as_str(), stderr);
-        return Err(eyre!("typst SVG compilation failed for `{}`", typst_path));
+        return Err(eyre!(
+            "Typst SVG compilation failed for `{full_path}` ({}):\n{stderr}",
+            output.status
+        ));
     }
     Ok(())
-}
-
-fn failed_in_file(src_pos: &'static str, file_path: &str, stderr: std::borrow::Cow<'_, str>) {
-    color_print::ceprintln!(
-        "<r>Command failed in {}: \n  In file {}, {}</>",
-        src_pos,
-        file_path,
-        stderr
-    );
 }
 
 #[cfg(test)]

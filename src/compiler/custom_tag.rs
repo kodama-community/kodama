@@ -19,6 +19,15 @@ pub enum HTMLTagKind {
 }
 
 impl HTMLTagKind {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Meta => "kodama-meta",
+            Self::Embed => "kodama-embed",
+            Self::Subtree => "kodama-subtree",
+            Self::Local { .. } => "kodama-local",
+        }
+    }
+
     fn new(name: &str, span: bool) -> Option<HTMLTagKind> {
         match name {
             "meta" => Some(HTMLTagKind::Meta),
@@ -59,6 +68,7 @@ pub struct HTMLMatch<'a> {
     pub end: usize,
     pub attrs: HashMap<&'a str, Cow<'a, str>>,
     pub body: &'a str,
+    pub(super) body_start: usize,
 }
 
 pub struct HTMLParser<'a> {
@@ -243,12 +253,15 @@ impl<'a> Iterator for HTMLParser<'a> {
             );
         }
 
+        let body = &self.html_str[open_tag.end..close_tag.start];
+        let trimmed = body.trim_start();
         Some(Ok(HTMLMatch {
             kind: open_tag.kind,
             start: open_tag.start,
             end: close_tag.end,
             attrs,
-            body: self.html_str[open_tag.end..close_tag.start].trim(),
+            body: trimmed.trim_end(),
+            body_start: open_tag.end + (body.len() - trimmed.len()),
         }))
     }
 }

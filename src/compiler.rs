@@ -374,25 +374,14 @@ pub(crate) fn parse_source_sections(
     kind: SectionKind,
 ) -> eyre::Result<ParseOutput> {
     let diagnostics = ParseDiagnostics::default();
-    let parsed = match kind {
-        SectionKind::Markdown => {
-            parse_markdown_sections(source_slug, &diagnostics).wrap_err_with(|| {
-                eyre!(
-                    "failed to parse markdown file `{}.{}`",
-                    source_slug,
-                    environment::suffix_for_kind(kind)
-                )
-            })
-        }
+    let filename = format!("{source_slug}.{}", environment::suffix_for_kind(kind));
+    let path = environment::input_path(&filename);
+    let parsed = crate::panic_report::with_source(path.as_std_path(), || match kind {
+        SectionKind::Markdown => parse_markdown_sections(source_slug, &diagnostics)
+            .wrap_err_with(|| eyre!("failed to parse markdown file `{filename}`")),
         SectionKind::Typst => parse_typst_sections(source_slug, environment::typst_root_dir())
-            .wrap_err_with(|| {
-                eyre!(
-                    "failed to parse typst file `{}.{}`",
-                    source_slug,
-                    environment::suffix_for_kind(kind)
-                )
-            }),
-    };
+            .wrap_err_with(|| eyre!("failed to parse typst file `{filename}`")),
+    });
     let diagnostics = diagnostics.into_inner();
     let mut sections = parsed.map_err(|error| {
         diagnostics.iter().rev().fold(error, |error, diagnostic| {

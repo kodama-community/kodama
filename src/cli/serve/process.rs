@@ -3,9 +3,12 @@
 // Authors: Kokic (@kokic), Spore (@s-cerevisiae)
 
 use camino::Utf8Path;
-use eyre::eyre;
+use eyre::{eyre, WrapErr};
 
-use crate::environment;
+use crate::{
+    cli::output::{stderrln, stdout_line},
+    environment,
+};
 
 use super::server::BuiltinServer;
 
@@ -38,48 +41,80 @@ impl ServeHandle {
     }
 }
 
-fn parse_command(command: &[String], output: &Utf8Path) -> std::process::Command {
-    let mut serve = std::process::Command::new(&command[0]);
-    for arg in &command[1..] {
+fn parse_command(command: &[String], output: &Utf8Path) -> eyre::Result<std::process::Command> {
+    let (program, args) = command.split_first().ok_or_else(|| {
+        eyre!("`serve.command` must specify an executable for an external server")
+    })?;
+    let mut serve = std::process::Command::new(program);
+    for arg in args {
         if arg == "<output>" {
             serve.arg(output);
             continue;
         }
         serve.arg(arg);
     }
-    serve
+    Ok(serve)
 }
 
-fn relay_output<R: std::io::Read + Send + 'static>(stream: R, is_stderr: bool) {
+fn relay_output<R: std::io::Read + Send + 'static>(stream: R, is_stderr: bool) -> eyre::Result<()> {
     use std::io::{BufRead, BufReader};
-    std::thread::spawn(move || {
-        let reader = BufReader::new(stream);
-        for line in reader.lines() {
-            match line {
-                Ok(line) if is_stderr => color_print::ceprintln!("<r>[serve] Error: {line}</>"),
-                Ok(line) => println!("[serve] {line}"),
-                Err(err) => {
-                    let label = if is_stderr { "stderr" } else { "stdout" };
-                    color_print::ceprintln!("<r>[serve] {label} read error: {err}</>");
-                    break;
+    let label = if is_stderr { "stderr" } else { "stdout" };
+    std::thread::Builder::new()
+        .spawn(move || {
+            let mut stdout_failed = false;
+            for line in BufReader::new(stream).lines() {
+                match line {
+                    Ok(line) if is_stderr => stderrln!("<r>[serve] Error: {}</>", line),
+                    Ok(line) if !stdout_failed => {
+                        if let Err(err) = stdout_line(format_args!("[serve] {line}")) {
+                            stderrln!(
+                                "<r>[serve] External server output could not be relayed: {:#}</>",
+                                err
+                            );
+                            // Keep draining the pipe so the child can keep serving.
+                            stdout_failed = true;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        stderrln!("<r>[serve] {} read error: {}</>", label, err);
+                        break;
+                    }
                 }
             }
-        }
-    });
+        })
+        .wrap_err_with(|| format!("failed to start {label} relay for the external server"))?;
+    Ok(())
 }
 
 fn spawn_external(command: &[String]) -> eyre::Result<std::process::Child> {
-    let mut serve = parse_command(command, &environment::output_dir())
+    let output = environment::output_dir();
+    let mut command = parse_command(command, &output)?;
+    let mut serve = command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .spawn()?;
+        .spawn()
+        .wrap_err_with(|| {
+            format!(
+                "failed to start external server {:?} for `{output}`",
+                command.get_program()
+            )
+        })?;
 
-    if let Some(serve_stdout) = serve.stdout.take() {
-        relay_output(serve_stdout, false);
-    }
+    let relay_result = (|| -> eyre::Result<()> {
+        if let Some(serve_stdout) = serve.stdout.take() {
+            relay_output(serve_stdout, false)?;
+        }
+        if let Some(serve_stderr) = serve.stderr.take() {
+            relay_output(serve_stderr, true)?;
+        }
+        Ok(())
+    })();
 
-    if let Some(serve_stderr) = serve.stderr.take() {
-        relay_output(serve_stderr, true);
+    if let Err(err) = relay_result {
+        let _ = serve.kill();
+        let _ = serve.wait();
+        return Err(err);
     }
 
     Ok(serve)
@@ -96,5 +131,29 @@ pub(super) fn spawn_serve_process() -> eyre::Result<ServeHandle> {
         ))
     } else {
         Ok(ServeHandle::External(spawn_external(&command)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_command_requires_an_executable() {
+        let error = parse_command(&[], Utf8Path::new("public")).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("`serve.command` must specify an executable"));
+    }
+
+    #[test]
+    fn external_command_substitutes_output_as_one_argument() {
+        let args = ["server".into(), "<output>".into(), "--flag".into()];
+        let command = parse_command(&args, Utf8Path::new("public output")).unwrap();
+        assert_eq!(command.get_program(), "server");
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["public output", "--flag"]
+        );
     }
 }
