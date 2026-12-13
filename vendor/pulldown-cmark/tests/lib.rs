@@ -55,7 +55,7 @@ pub fn test_markdown_html(
     wikilinks: bool,
     deflists: bool,
 ) {
-    let mut parser = suite_parser(
+    let parser = suite_parser(
         input,
         smart_punct,
         metadata_blocks,
@@ -64,47 +64,9 @@ pub fn test_markdown_html(
         wikilinks,
         deflists,
     );
-    // Parse to completion first: an early end from the infallible iterator
-    // could otherwise let partial output match the expected HTML.
-    let events =
-        std::iter::from_fn(|| parser.try_next().transpose()).collect::<Result<Vec<_>, _>>();
-    let actual = events.map(|events| {
-        let mut html = String::new();
-        pulldown_cmark::html::push_html(&mut html, events.into_iter());
-        html_standardize(&html)
-    });
-    assert_eq!(
-        actual.map_err(|err| err.to_string()),
-        Ok(html_standardize(output))
-    );
-}
-
-#[track_caller]
-pub fn test_markdown_error(
-    input: &str,
-    expected: &str,
-    smart_punct: bool,
-    metadata_blocks: bool,
-    old_footnotes: bool,
-    subscript: bool,
-    wikilinks: bool,
-    deflists: bool,
-) {
-    let mut parser = suite_parser(
-        input,
-        smart_punct,
-        metadata_blocks,
-        old_footnotes,
-        subscript,
-        wikilinks,
-        deflists,
-    );
-    let result = std::iter::from_fn(|| parser.try_next().transpose())
-        .try_for_each(|event| event.map(|_| ()));
-    assert_eq!(
-        result.map_err(|err| err.to_string()),
-        Err(expected.to_owned())
-    );
+    let mut html = String::new();
+    pulldown_cmark::html::push_html(&mut html, parser);
+    assert_eq!(html_standardize(&html), html_standardize(output));
 }
 
 fn html_standardize(s: &str) -> String {

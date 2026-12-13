@@ -41,17 +41,11 @@ impl<'m, 's, E> Metadata<'m, 's, E> {
     }
 }
 
-impl<'e, E: Iterator<Item = eyre::Result<(Event<'e>, Range<usize>)>>> Iterator
-    for Metadata<'_, '_, E>
-{
+impl<'e, E: Iterator<Item = (Event<'e>, Range<usize>)>> Iterator for Metadata<'_, '_, E> {
     type Item = eyre::Result<Event<'e>>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        for event in self.events.by_ref() {
-            let (e, span) = match event {
-                Ok(event) => event,
-                Err(err) => return Some(Err(err)),
-            };
+        for (e, span) in self.events.by_ref() {
             match e {
                 Event::Start(Tag::MetadataBlock(_)) => {
                     self.state = true;
@@ -134,8 +128,7 @@ fn parse_metadata_value(
             .map_err(|err| location.diagnostic(start, err));
     }
 
-    let parsed = parse_spanned_markdown(value, current_slug, diagnostics)
-        .map_err(|err| location.parse_error(start, err))?;
+    let parsed = parse_spanned_markdown(value, current_slug, diagnostics);
     match key {
         KEY_TITLE => metadata.title = Some(parsed),
         KEY_TAXON => {

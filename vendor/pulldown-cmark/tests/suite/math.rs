@@ -1,4 +1,4 @@
-use crate::{test_markdown_error, test_markdown_html};
+use crate::test_markdown_html;
 
 #[test]
 fn math_test_1() {
@@ -175,8 +175,18 @@ While displays can start with whitespace, {${
 they should not allow inlines to do that $$2 +
 $*$
 "##;
-    let expected = "invalid emphasis at bytes 206..207: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>these are not math texts: <span class="math math-inline"> y=x</span>, <span class="math math-inline">y=x </span>, <span class="math math-inline">
+y=x</span> and <span class="math math-inline">y=x
+</span></p>
+<blockquote>
+<p>The start of a line counts as whitespace <span class="math math-inline">2 +
+</span></p>
+</blockquote>
+<p>While displays can start with whitespace, {${
+they should not allow inlines to do that $<span class="math math-inline">2 +
+</span>*$</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]

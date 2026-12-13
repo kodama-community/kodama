@@ -1,4 +1,4 @@
-use crate::{test_markdown_error, test_markdown_html};
+use crate::test_markdown_html;
 
 #[test]
 fn spec_test_4() {
@@ -101,8 +101,17 @@ fn spec_test_14() {
 \[foo]: /url "not a reference"
 \&ouml; not a character entity
 "##;
-    let expected = "invalid emphasis at bytes 16..17: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*not emphasized*
+&lt;br/&gt; not a tag
+[not a link](/foo)
+`not code`
+1. not a list
+* not a list
+# not a heading
+[foo]: /url "not a reference"
+&amp;ouml; not a character entity</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -407,8 +416,11 @@ fn spec_test_43() {
 ---
 ___
 "##;
-    let expected = "invalid emphasis at bytes 0..3: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>***</p>
+<hr />
+<p>___</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -437,8 +449,11 @@ fn spec_test_46() {
 **
 __
 "##;
-    let expected = "invalid emphasis at bytes 6..8: expected closing \"**\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>--
+**
+__</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -447,8 +462,11 @@ fn spec_test_47() {
   ***
    ***
 "##;
-    let expected = "invalid emphasis at bytes 1..4: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>***
+***
+***</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -456,16 +474,19 @@ fn spec_test_49() {
     let original = r##"Foo
     ***
 "##;
-    let expected = "invalid emphasis at bytes 8..11: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>Foo
+***</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_50() {
     let original = r##"_____________________________________
 "##;
-    let expected = "invalid emphasis at bytes 0..37: delimiter \"_____________________________________\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>_____________________________________</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -482,8 +503,9 @@ fn spec_test_51() {
 fn spec_test_52() {
     let original = r##" **  * ** * ** * **
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>  * </strong> <em> ** </em> **</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -538,8 +560,13 @@ fn spec_test_57() {
 ***
 - bar
 "##;
-    let expected = "invalid emphasis at bytes 6..9: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<ul>
+<li>foo
+***</li>
+<li>bar</li>
+</ul>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -548,8 +575,11 @@ fn spec_test_58() {
 ***
 bar
 "##;
-    let expected = "invalid emphasis at bytes 4..7: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>Foo
+***
+bar</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -789,8 +819,11 @@ fn spec_test_77() {
 ## foo
 ****
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"****\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>****</p>
+<h2>foo</h2>
+<p>****</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2296,8 +2329,9 @@ fn spec_test_194() {
 
 [Foo*bar\]]
 "##;
-    let expected = "invalid emphasis at bytes 48..49: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><a href="my_(url)" title="title (with parens)">Foo*bar]</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -3023,8 +3057,13 @@ fn spec_test_246() {
 ***
 > bbb
 "##;
-    let expected = "invalid emphasis at bytes 6..9: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<blockquote>
+<p>aaa
+***
+bbb</p>
+</blockquote>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -3592,8 +3631,12 @@ fn spec_test_285() {
 foo
 1.
 "##;
-    let expected = "invalid emphasis at bytes 4..5: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo
+*</p>
+<p>foo
+1.</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -4611,8 +4654,9 @@ fn spec_test_340() {
 fn spec_test_341() {
     let original = r##"*foo`*`
 "##;
-    let expected = "invalid emphasis at bytes 0..1: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*foo<code>*</code></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -4855,8 +4899,9 @@ fn spec_test_364() {
 fn spec_test_365() {
     let original = r##"_foo*
 "##;
-    let expected = "invalid emphasis at bytes 4..5: expected closing \"_\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>_foo*</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5137,8 +5182,9 @@ fn spec_test_392() {
 fn spec_test_393() {
     let original = r##"*(**foo**)*
 "##;
-    let expected = "invalid emphasis at bytes 2..4: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>(<strong>foo</strong>)</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5146,16 +5192,19 @@ fn spec_test_394() {
     let original = r##"**Gomphocarpus (*Gomphocarpus physocarpus*, syn.
 *Asclepias physocarpa*)**
 "##;
-    let expected = "invalid emphasis at bytes 16..17: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>Gomphocarpus (<em>Gomphocarpus physocarpus</em>, syn.
+<em>Asclepias physocarpa</em>)</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_395() {
     let original = r##"**foo "*bar*" foo**
 "##;
-    let expected = "invalid emphasis at bytes 7..8: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>foo "<em>bar</em>" foo</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5192,8 +5241,9 @@ fn spec_test_398() {
 fn spec_test_399() {
     let original = r##"_(__foo__)_
 "##;
-    let expected = "invalid emphasis at bytes 2..4: expected closing \"_\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>(<strong>foo</strong>)</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5262,8 +5312,9 @@ bar</em></p>
 fn spec_test_406() {
     let original = r##"_foo __bar__ baz_
 "##;
-    let expected = "invalid emphasis at bytes 5..7: expected closing \"_\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo <strong>bar</strong> baz</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5280,112 +5331,126 @@ fn spec_test_407() {
 fn spec_test_408() {
     let original = r##"__foo_ bar_
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"__\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>__foo<em> bar</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_409() {
     let original = r##"*foo *bar**
 "##;
-    let expected = "invalid emphasis at bytes 9..11: unclosed delimiter \"**\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo </em>bar**</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_410() {
     let original = r##"*foo **bar** baz*
 "##;
-    let expected = "invalid emphasis at bytes 5..7: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo <strong>bar</strong> baz</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_411() {
     let original = r##"*foo**bar**baz*
 "##;
-    let expected = "invalid emphasis at bytes 4..6: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo<strong>bar</strong>baz</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_412() {
     let original = r##"*foo**bar*
 "##;
-    let expected = "invalid emphasis at bytes 4..6: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo**bar</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_413() {
     let original = r##"***foo** bar*
 "##;
-    let expected = "invalid emphasis at bytes 0..3: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>***foo** bar*</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_414() {
     let original = r##"*foo **bar***
 "##;
-    let expected = "invalid emphasis at bytes 5..7: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*foo **bar***</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_415() {
     let original = r##"*foo**bar***
 "##;
-    let expected = "invalid emphasis at bytes 4..6: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*foo**bar***</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_416() {
     let original = r##"foo***bar***baz
 "##;
-    let expected = "invalid emphasis at bytes 3..6: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo***bar***baz</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_417() {
     let original = r##"foo******bar*********baz
 "##;
-    let expected = "invalid emphasis at bytes 3..9: delimiter \"******\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo******bar*********baz</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_418() {
     let original = r##"*foo **bar *baz* bim** bop*
 "##;
-    let expected = "invalid emphasis at bytes 5..7: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo **bar </em>baz<em> bim** bop</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_419() {
     let original = r##"*foo [*bar*](/url)*
 "##;
-    let expected = "invalid emphasis at bytes 6..7: emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo <a href="/url"><em>bar</em></a></em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_420() {
     let original = r##"** is not an empty emphasis
 "##;
-    let expected = "invalid emphasis at bytes 0..2: unclosed delimiter \"**\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>** is not an empty emphasis</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_421() {
     let original = r##"**** is not an empty strong emphasis
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"****\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>**** is not an empty strong emphasis</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5414,8 +5479,9 @@ bar</strong></p>
 fn spec_test_424() {
     let original = r##"__foo _bar_ baz__
 "##;
-    let expected = "invalid emphasis at bytes 6..7: expected closing \"__\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>foo <em>bar</em> baz</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5432,48 +5498,54 @@ fn spec_test_425() {
 fn spec_test_426() {
     let original = r##"____foo__ bar__
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"____\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>____foo<strong> bar</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_427() {
     let original = r##"**foo **bar****
 "##;
-    let expected = "invalid emphasis at bytes 11..15: delimiter \"****\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>foo </strong>bar****</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_428() {
     let original = r##"**foo *bar* baz**
 "##;
-    let expected = "invalid emphasis at bytes 6..7: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>foo <em>bar</em> baz</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_429() {
     let original = r##"**foo*bar*baz**
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>foo<em>bar</em>baz</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_430() {
     let original = r##"***foo* bar**
 "##;
-    let expected = "invalid emphasis at bytes 0..3: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>***foo* bar**</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_431() {
     let original = r##"**foo *bar***
 "##;
-    let expected = "invalid emphasis at bytes 6..7: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>**foo *bar***</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5481,40 +5553,46 @@ fn spec_test_432() {
     let original = r##"**foo *bar **baz**
 bim* bop**
 "##;
-    let expected = "invalid emphasis at bytes 6..7: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>foo *bar </strong>baz<strong>
+bim* bop</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_433() {
     let original = r##"**foo [*bar*](/url)**
 "##;
-    let expected = "invalid emphasis at bytes 7..8: emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>foo <a href="/url"><em>bar</em></a></strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_434() {
     let original = r##"__ is not an empty emphasis
 "##;
-    let expected = "invalid emphasis at bytes 0..2: unclosed delimiter \"__\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>__ is not an empty emphasis</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_435() {
     let original = r##"____ is not an empty strong emphasis
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"____\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>____ is not an empty strong emphasis</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_436() {
     let original = r##"foo ***
 "##;
-    let expected = "invalid emphasis at bytes 4..7: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo ***</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5531,16 +5609,18 @@ fn spec_test_437() {
 fn spec_test_438() {
     let original = r##"foo *_*
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"*\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo <em>_</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_439() {
     let original = r##"foo *****
 "##;
-    let expected = "invalid emphasis at bytes 4..9: delimiter \"*****\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo *****</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5557,64 +5637,72 @@ fn spec_test_440() {
 fn spec_test_441() {
     let original = r##"foo **_**
 "##;
-    let expected = "invalid emphasis at bytes 6..7: expected closing \"**\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo <strong>_</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_442() {
     let original = r##"**foo*
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>**foo*</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_443() {
     let original = r##"*foo**
 "##;
-    let expected = "invalid emphasis at bytes 4..6: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*foo**</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_444() {
     let original = r##"***foo**
 "##;
-    let expected = "invalid emphasis at bytes 0..3: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>***foo**</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_445() {
     let original = r##"****foo*
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"****\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>****foo*</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_446() {
     let original = r##"**foo***
 "##;
-    let expected = "invalid emphasis at bytes 5..8: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>**foo***</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_447() {
     let original = r##"*foo****
 "##;
-    let expected = "invalid emphasis at bytes 4..8: delimiter \"****\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*foo****</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_448() {
     let original = r##"foo ___
 "##;
-    let expected = "invalid emphasis at bytes 4..7: delimiter \"___\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo ___</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5631,16 +5719,18 @@ fn spec_test_449() {
 fn spec_test_450() {
     let original = r##"foo _*_
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"_\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo <em>*</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_451() {
     let original = r##"foo _____
 "##;
-    let expected = "invalid emphasis at bytes 4..9: delimiter \"_____\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo _____</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5657,56 +5747,63 @@ fn spec_test_452() {
 fn spec_test_453() {
     let original = r##"foo __*__
 "##;
-    let expected = "invalid emphasis at bytes 6..7: expected closing \"__\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>foo <strong>*</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_454() {
     let original = r##"__foo_
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"__\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>__foo_</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_455() {
     let original = r##"_foo__
 "##;
-    let expected = "invalid emphasis at bytes 4..6: expected closing \"_\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>_foo__</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_456() {
     let original = r##"___foo__
 "##;
-    let expected = "invalid emphasis at bytes 0..3: delimiter \"___\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>___foo__</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_457() {
     let original = r##"____foo_
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"____\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>____foo_</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_458() {
     let original = r##"__foo___
 "##;
-    let expected = "invalid emphasis at bytes 5..8: delimiter \"___\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>__foo___</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_459() {
     let original = r##"_foo____
 "##;
-    let expected = "invalid emphasis at bytes 4..8: delimiter \"____\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>_foo____</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5723,8 +5820,9 @@ fn spec_test_460() {
 fn spec_test_461() {
     let original = r##"*_foo_*
 "##;
-    let expected = "invalid emphasis at bytes 1..2: expected closing \"*\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em><em>foo</em></em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5741,120 +5839,135 @@ fn spec_test_462() {
 fn spec_test_463() {
     let original = r##"_*foo*_
 "##;
-    let expected = "invalid emphasis at bytes 1..2: expected closing \"_\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em><em>foo</em></em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_464() {
     let original = r##"****foo****
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"****\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>****foo****</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_465() {
     let original = r##"____foo____
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"____\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>____foo____</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_466() {
     let original = r##"******foo******
 "##;
-    let expected = "invalid emphasis at bytes 0..6: delimiter \"******\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>******foo******</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_467() {
     let original = r##"***foo***
 "##;
-    let expected = "invalid emphasis at bytes 0..3: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>***foo***</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_468() {
     let original = r##"_____foo_____
 "##;
-    let expected = "invalid emphasis at bytes 0..5: delimiter \"_____\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>_____foo_____</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_469() {
     let original = r##"*foo _bar* baz_
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"*\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo _bar</em> baz_</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_470() {
     let original = r##"*foo __bar *baz bim__ bam*
 "##;
-    let expected = "invalid emphasis at bytes 5..7: expected closing \"*\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo __bar </em>baz bim__ bam*</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_471() {
     let original = r##"**foo **bar baz**
 "##;
-    let expected = "invalid emphasis at bytes 15..17: unclosed delimiter \"**\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>foo </strong>bar baz**</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_472() {
     let original = r##"*foo *bar baz*
 "##;
-    let expected = "invalid emphasis at bytes 13..14: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em>foo </em>bar baz*</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_473() {
     let original = r##"*[bar*](/url)
 "##;
-    let expected = "invalid emphasis at bytes 0..1: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*<a href="/url">bar*</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_474() {
     let original = r##"_foo [bar_](/url)
 "##;
-    let expected = "invalid emphasis at bytes 0..1: unclosed delimiter \"_\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>_foo <a href="/url">bar_</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_475() {
     let original = r##"*<img src="foo" title="*"/>
 "##;
-    let expected = "invalid emphasis at bytes 0..1: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*<img src="foo" title="*"/></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_476() {
     let original = r##"**<a href="**">
 "##;
-    let expected = "invalid emphasis at bytes 0..2: unclosed delimiter \"**\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>**<a href="**"></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_477() {
     let original = r##"__<a href="__">
 "##;
-    let expected = "invalid emphasis at bytes 0..2: unclosed delimiter \"__\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>__<a href="__"></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -5881,16 +5994,18 @@ fn spec_test_479() {
 fn spec_test_480() {
     let original = r##"**a<https://foo.bar/?q=**>
 "##;
-    let expected = "invalid emphasis at bytes 0..2: unclosed delimiter \"**\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>**a<a href="https://foo.bar/?q=**">https://foo.bar/?q=**</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_481() {
     let original = r##"__a<https://foo.bar/?q=__>
 "##;
-    let expected = "invalid emphasis at bytes 0..2: unclosed delimiter \"__\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>__a<a href="https://foo.bar/?q=__">https://foo.bar/?q=__</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -6256,8 +6371,9 @@ fn spec_test_515() {
 fn spec_test_516() {
     let original = r##"[link *foo **bar** `#`*](/uri)
 "##;
-    let expected = "invalid emphasis at bytes 11..13: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><a href="/uri">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -6304,16 +6420,18 @@ fn spec_test_520() {
 fn spec_test_521() {
     let original = r##"*[foo*](/uri)
 "##;
-    let expected = "invalid emphasis at bytes 0..1: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*<a href="/uri">foo*</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_522() {
     let original = r##"[foo *bar](baz*)
 "##;
-    let expected = "invalid emphasis at bytes 5..6: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><a href="baz*">foo *bar</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -6398,8 +6516,9 @@ fn spec_test_530() {
 
 [ref]: /uri
 "##;
-    let expected = "invalid emphasis at bytes 11..13: expected closing \"*\", found \"**\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><a href="/uri">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -6444,8 +6563,9 @@ fn spec_test_534() {
 
 [ref]: /uri
 "##;
-    let expected = "invalid emphasis at bytes 0..1: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*<a href="/uri">foo*</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -6454,8 +6574,9 @@ fn spec_test_535() {
 
 [ref]: /uri
 "##;
-    let expected = "invalid emphasis at bytes 15..16: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><a href="/uri">foo *bar</a>*</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -6816,8 +6937,9 @@ fn spec_test_564() {
 
 *[foo*]
 "##;
-    let expected = "invalid emphasis at bytes 14..15: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>*<a href="/url">foo*</a></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -7408,16 +7530,18 @@ fn spec_test_617() {
 fn spec_test_618() {
     let original = r##"<33> <__>
 "##;
-    let expected = "invalid emphasis at bytes 6..8: unclosed delimiter \"__\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>&lt;33&gt; &lt;__&gt;</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn spec_test_619() {
     let original = r##"<a h*#ref="hi">
 "##;
-    let expected = "invalid emphasis at bytes 4..5: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>&lt;a h*#ref="hi"&gt;</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]

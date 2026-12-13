@@ -1,4 +1,4 @@
-use crate::{test_markdown_error, test_markdown_html};
+use crate::test_markdown_html;
 
 #[test]
 fn regression_test_1() {
@@ -508,8 +508,10 @@ fn regression_test_38() {
 
 __a__
 "##;
-    let expected = "invalid emphasis at bytes 3..4: expected closing \"*\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>~~*_**__</p>
+<p><strong>a</strong></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1062,64 +1064,72 @@ fn regression_test_74() {
 fn regression_test_75() {
     let original = r##"*~~__emphasis strike strong__~~* ~~*__strike emphasis strong__*~~
 "##;
-    let expected = "invalid emphasis at bytes 3..5: emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em><del><strong>emphasis strike strong</strong></del></em> <del><em><strong>strike emphasis strong</strong></em></del></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_76() {
     let original = r##"*~~__emphasis strike strong__~~* ~~*__`strike emphasis strong code`__*~~
 "##;
-    let expected = "invalid emphasis at bytes 3..5: emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em><del><strong>emphasis strike strong</strong></del></em> <del><em><strong><code>strike emphasis strong code</code></strong></em></del></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_77() {
     let original = r##"*~~`emphasis strike code`~~* ~~*__strike emphasis strong__*~~
 "##;
-    let expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em><del><code>emphasis strike code</code></del></em> <del><em><strong>strike emphasis strong</strong></em></del></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_78() {
     let original = r##"*~~`emphasis strike code`~~* ~~*__`strike emphasis strong code`__*~~
 "##;
-    let expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em><del><code>emphasis strike code</code></del></em> <del><em><strong><code>strike emphasis strong code</code></strong></em></del></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_79() {
     let original = r##"**~~_strong strike emphasis_~~** ~~*__strike emphasis strong__*~~
 "##;
-    let expected = "invalid emphasis at bytes 4..5: emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong><del><em>strong strike emphasis</em></del></strong> <del><em><strong>strike emphasis strong</strong></em></del></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_80() {
     let original = r##"**~~_strong strike emphasis_~~** ~~*__`strike emphasis strong code`__*~~
 "##;
-    let expected = "invalid emphasis at bytes 4..5: emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong><del><em>strong strike emphasis</em></del></strong> <del><em><strong><code>strike emphasis strong code</code></strong></em></del></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_81() {
     let original = r##"**~~`strong strike code`~~** ~~*__strike emphasis strong__*~~
 "##;
-    let expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong><del><code>strong strike code</code></del></strong> <del><em><strong>strike emphasis strong</strong></em></del></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_82() {
     let original = r##"**~~`strong strike code`~~** ~~*__`strike emphasis strong code`__*~~
 "##;
-    let expected = "invalid emphasis at bytes 32..34: expected closing \"*\", found \"__\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong><del><code>strong strike code</code></del></strong> <del><em><strong><code>strike emphasis strong code</code></strong></em></del></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1478,16 +1488,18 @@ fn regression_test_100() {
 fn regression_test_101() {
     let original = r##"***R]*-*
 "##;
-    let expected = "invalid emphasis at bytes 0..3: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>***R]<em>-</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_102() {
     let original = r##"****foo*bar*baz****
 "##;
-    let expected = "invalid emphasis at bytes 0..4: delimiter \"****\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>****foo<em>bar</em>baz****</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1496,8 +1508,11 @@ fn regression_test_103() {
 *
 %
 "##;
-    let expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>;
+*
+%</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1506,8 +1521,11 @@ fn regression_test_104() {
 * 
 %
 "##;
-    let expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>;
+*
+%</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1606,8 +1624,9 @@ fn regression_test_110() {
 fn regression_test_111() {
     let original = r##"j***5*=*
 "##;
-    let expected = "invalid emphasis at bytes 1..4: delimiter \"***\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>j***5<em>=</em></p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1700,16 +1719,23 @@ _*_
 _x_
 *{*{
 "##;
-    let expected = "invalid emphasis at bytes 103..104: expected closing \"_\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>Both of these two paragraphs are structurally the same, but the first one has
+an unmatched asterisk.</p>
+<p><em>*</em>
+<em>{</em>{</p>
+<p><em>x</em>
+<em>{</em>{</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
 fn regression_test_115() {
     let original = r##"**a.*.**a*.**.
 "##;
-    let expected = "invalid emphasis at bytes 4..5: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><strong>a.*.</strong>a*.**.</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1722,8 +1748,12 @@ _*__-_-
 
 _*xx-_-
 "##;
-    let expected = "invalid emphasis at bytes 1..2: expected closing \"_\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p><em><em>__</em></em>*</p>
+<p><em><em>xx</em></em>*</p>
+<p><em>*__-</em>-</p>
+<p><em>*xx-</em>-</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -1810,8 +1840,21 @@ fn regression_test_120() {
 **#*|
 **#*
 "##;
-    let expected = "invalid emphasis at bytes 5..6: expected closing \"**\", found \"*\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<blockquote>
+<blockquote>
+<p>**#*</p>
+</blockquote>
+<p>**#*</p>
+</blockquote>
+<p>**#*</p>
+<table><thead><tr><th>**#*</th></tr></thead><tbody>
+<tr><td>**#*</td></tr>
+<tr><td>**#*</td></tr>
+<tr><td>**#*</td></tr>
+<tr><td>**#*</td></tr>
+</tbody></table>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2359,8 +2402,19 @@ fn regression_test_151() {
   - - 
   baz*
 "##;
-    let expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<ul>
+<li>*foo
+<ul>
+<li>
+<ul>
+<li></li>
+</ul>
+</li>
+</ul>
+baz*</li>
+</ul>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2470,8 +2524,10 @@ fn regression_test_158() {
     let original = r##"|
 -|- *
 "##;
-    let expected = "invalid emphasis at bytes 6..7: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<p>|
+-|- *</p>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2543,8 +2599,13 @@ fn regression_test_164() {
   # test
   t_
 "##;
-    let expected = "invalid emphasis at bytes 2..3: unclosed delimiter \"_\"";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<ul>
+<li>_t
+<h1>test</h1>
+t_</li>
+</ul>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2553,8 +2614,13 @@ fn regression_test_165() {
   #
   N*
 "##;
-    let expected = "invalid emphasis at bytes 3..4: expected closing \"*\", found \"_\"; emphasis cannot be nested";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<ul>
+<li>*_
+<h1></h1>
+N*</li>
+</ul>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -2918,8 +2984,14 @@ _**
   ___
   ^_
 "##;
-    let expected = "invalid emphasis at bytes 10..13: delimiter \"___\" must contain one or two characters";
-    test_markdown_error(original, expected, false, false, false, false, false, false);
+    let expected = r##"<ul>
+<li><em>
+</em>**
+___
+^_</li>
+</ul>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, false, false);
 }
 
 #[test]
@@ -3208,8 +3280,24 @@ fn regression_test_210() {
 - [ ]
   > some text
 "##;
-    let expected = "invalid emphasis at bytes 6..7: unclosed delimiter \"*\"";
-    test_markdown_error(original, expected, false, false, false, false, true, false);
+    let expected = r##"<ul>
+<li><input disabled="" type="checkbox" checked=""/>
+* some text</li>
+<li><input disabled="" type="checkbox"/>
+&gt; some text</li>
+<li><input disabled="" type="checkbox" checked=""/>
+<ul>
+<li>some text</li>
+</ul>
+</li>
+<li><input disabled="" type="checkbox"/>
+<blockquote>
+<p>some text</p>
+</blockquote>
+</li>
+</ul>
+"##;
+    test_markdown_html(original, expected, false, false, false, false, true, false);
 }
 
 #[test]

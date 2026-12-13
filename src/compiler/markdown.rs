@@ -4,12 +4,12 @@
 
 use std::{
     collections::{HashSet, VecDeque},
-    iter, mem,
+    mem,
 };
 
 use camino::Utf8PathBuf;
 use eyre::{eyre, WrapErr};
-use pulldown_cmark::{Options, ParseError, Parser};
+use pulldown_cmark::{Options, Parser};
 
 use crate::{
     entry::HTMLMetaData,
@@ -193,13 +193,7 @@ fn parse_markdown_source_with_location(
     location: MarkdownLocation<'_>,
 ) -> eyre::Result<UnresolvedSection> {
     let mut metadata = HTMLMetaData::with_slug_ext(slug, environment::markdown_suffix());
-    let mut parser = Parser::new_ext(source, OPTIONS).into_offset_iter();
-    let events = iter::from_fn(|| {
-        parser
-            .try_next()
-            .map_err(|err| location.parse_error(0, err))
-            .transpose()
-    });
+    let events = Parser::new_ext(source, OPTIONS).into_offset_iter();
     let mut error = None;
     let events = Metadata::process(events, &mut metadata, diagnostics, location);
     let events = events.map_while(stop_at_error(&mut error)).fuse();
@@ -230,11 +224,8 @@ pub(crate) fn parse_spanned_markdown(
     markdown_input: &str,
     slug: Slug,
     diagnostics: &ParseDiagnostics,
-) -> Result<HTMLContent, ParseError> {
-    let mut parser = Parser::new_ext(markdown_input, OPTIONS);
-    let mut error = None;
-    let events = iter::from_fn(|| parser.try_next().transpose());
-    let events = events.map_while(stop_at_error(&mut error)).fuse();
+) -> HTMLContent {
+    let events = Parser::new_ext(markdown_input, OPTIONS);
     let events = filter_raw_html(events, environment::allow_unsafe_html());
     let events = ignore_paragraph(events);
     let events = crate::html::free_urls::images(events, slug);
@@ -242,8 +233,7 @@ pub(crate) fn parse_spanned_markdown(
     let events = TypstImage::process(events, slug, diagnostics);
     let events = TextElaborator::process(events).with_enabled(environment::elaborate_cjk_text());
     let events = Embed::process(events, slug, diagnostics);
-    let content = normalize_html_content(to_contents(events, slug, diagnostics));
-    error.map_or(Ok(content), Err)
+    normalize_html_content(to_contents(events, slug, diagnostics))
 }
 
 /// Record the first parse error and stop sending events to the renderer.

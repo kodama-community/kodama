@@ -1,41 +1,26 @@
 use pulldown_cmark::{Event, Options, Parser};
 
 #[track_caller]
-fn assert_parses(mut parser: Parser<'_>) {
-    let result = std::iter::from_fn(|| parser.try_next().transpose())
-        .try_for_each(|event| event.map(|_| ()));
-    assert_eq!(result.map_err(|err| err.to_string()), Ok(()));
-}
-
-#[track_caller]
 fn parse(md: &str) {
-    assert_parses(Parser::new(md));
+    Parser::new(md).count();
 }
 
 #[track_caller]
 fn parse_all_options(md: &str) {
-    assert_parses(Parser::new_ext(md, Options::all()));
+    Parser::new_ext(md, Options::all()).count();
 }
 
 #[test]
-fn invalid_emphasis_in_offset_iter() {
-    let mut parser = Parser::new("é\n\n*oops").into_offset_iter();
-    let mut saw_text = false;
-    let result = std::iter::from_fn(|| parser.try_next().transpose()).try_for_each(|item| {
-        item.map(|(event, range)| {
-            if let Event::Text(text) = event {
-                assert_eq!(text.as_ref(), "é");
-                assert_eq!(range, 0..2);
-                saw_text = true;
-            }
-        })
-    });
-    assert!(saw_text, "expected text before the parse error");
-    assert_eq!(
-        result.map_err(|err| err.to_string()),
-        Err("invalid emphasis at bytes 4..5: unclosed delimiter \"*\"".to_owned()),
-    );
-    assert!(matches!(parser.try_next(), Ok(None)));
+fn unmatched_emphasis_in_offset_iter() {
+    let source = "é\n\n*oops";
+    let mut text = String::new();
+    for (event, range) in Parser::new(source).into_offset_iter() {
+        if let Event::Text(value) = event {
+            assert_eq!(value.as_ref(), &source[range]);
+            text.push_str(&value);
+        }
+    }
+    assert_eq!(text, "é*oops");
 }
 
 #[test]
@@ -114,10 +99,11 @@ fn test_fuzzer_input_12() {
 #[test]
 fn test_fuzzer_input_13() {
     // Does not fail with Options::all():
-    assert_parses(Parser::new_ext(
+    Parser::new_ext(
         ".\r> ^](\r\u{c}\r\0\0\r.\r[^\0\0\\\0\0\0^^^^^]",
         Options::ENABLE_FOOTNOTES,
-    ));
+    )
+    .count();
 }
 
 #[test]

@@ -96,8 +96,7 @@ mod tree;
 use std::fmt::Display;
 
 pub use crate::parse::{
-    BrokenLink, BrokenLinkCallback, DefaultBrokenLinkCallback, OffsetIter, ParseError, Parser,
-    RefDefs,
+    BrokenLink, BrokenLinkCallback, DefaultBrokenLinkCallback, OffsetIter, Parser, RefDefs,
 };
 pub use crate::strings::{CowStr, InlineStr};
 pub use crate::utils::*;
@@ -234,14 +233,14 @@ pub enum Tag<'a> {
     TableCell,
 
     // span-level tags
-    /// [Emphasis](https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis).
+    /// KFC emphasis pairs identical single markers. Unmatched markers stay literal.
     /// ```markdown
-    /// half*emph* _strong_ _multi _level__
+    /// half*emph* _emph_ _outer *inner* text_
     /// ```
     Emphasis,
-    /// [Strong emphasis](https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis).
+    /// KFC strong emphasis pairs identical double markers. Longer runs stay literal.
     /// ```markdown
-    /// half**strong** __strong__ __multi __level____
+    /// half**strong** __strong__ __outer **inner** text__
     /// ```
     Strong,
     /// Only parsed and emitted with [`Options::ENABLE_STRIKETHROUGH`].

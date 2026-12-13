@@ -22,23 +22,19 @@
 
 #![forbid(unsafe_code)]
 
-use pulldown_cmark::{html, BrokenLink, Options, ParseError, Parser};
+use pulldown_cmark::{html, BrokenLink, Options, Parser};
 
 use std::env;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-fn invalid_markdown(error: ParseError) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, error)
-}
-
 fn dry_run(
     text: &str,
     opts: Options,
     broken_links: &mut Vec<BrokenLink<'static>>,
 ) -> io::Result<()> {
-    let mut parser = Parser::new_with_broken_link_callback(
+    let parser = Parser::new_with_broken_link_callback(
         text,
         opts,
         Some(|link: BrokenLink<'_>| {
@@ -46,11 +42,7 @@ fn dry_run(
             None
         }),
     );
-    let mut count = 0;
-    while parser.try_next().map_err(invalid_markdown)?.is_some() {
-        count += 1;
-    }
-    println!("{} events", count);
+    println!("{} events", parser.count());
     Ok(())
 }
 
@@ -59,16 +51,15 @@ fn print_events(
     opts: Options,
     broken_links: &mut Vec<BrokenLink<'static>>,
 ) -> io::Result<()> {
-    let mut parser = Parser::new_with_broken_link_callback(
+    let parser = Parser::new_with_broken_link_callback(
         text,
         opts,
         Some(|link: BrokenLink<'_>| {
             broken_links.push(link.into_static());
             None
         }),
-    )
-    .into_offset_iter();
-    while let Some((event, range)) = parser.try_next().map_err(invalid_markdown)? {
+    );
+    for (event, range) in parser.into_offset_iter() {
         println!("{:?}: {:?}", range, event);
     }
     println!("EOF");
@@ -213,7 +204,7 @@ pub fn pulldown_cmark(
     opts: Options,
     broken_links: &mut Vec<BrokenLink<'static>>,
 ) -> io::Result<()> {
-    let mut parser = Parser::new_with_broken_link_callback(
+    let parser = Parser::new_with_broken_link_callback(
         input,
         opts,
         Some(|link: BrokenLink<'_>| {
@@ -223,14 +214,5 @@ pub fn pulldown_cmark(
     );
     let stdio = io::stdout();
     let buffer = std::io::BufWriter::with_capacity(1024 * 1024, stdio.lock());
-    let mut error = None;
-    let events = std::iter::from_fn(|| match parser.try_next() {
-        Ok(event) => event,
-        Err(err) => {
-            error = Some(err);
-            None
-        }
-    });
-    html::write_html_io(buffer, events)?;
-    error.map_or(Ok(()), |err| Err(invalid_markdown(err)))
+    html::write_html_io(buffer, parser)
 }

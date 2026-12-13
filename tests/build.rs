@@ -133,80 +133,19 @@ fn stderr_of(output: &std::process::Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-fn assert_invalid_emphasis(site: &Site, command: &str, path: &str, line: usize, column: usize) {
-    let output = site.run(&[command]);
-    let stderr = stderr_of(&output);
-    assert_eq!(output.status.code(), Some(1), "{command}: {stderr}");
-    assert!(!stderr.contains("panicked at"), "{command}: {stderr}");
-
-    let expected = format!("{path}:{line}:{column}: invalid emphasis: unclosed delimiter \"_\"");
-    assert!(
-        stderr.replace('\\', "/").contains(&expected),
-        "{command}: expected {expected:?} in stderr, got:\n{stderr}"
-    );
-}
-
 #[test]
-fn invalid_markdown_emphasis_fails_check_and_build_at_unicode_column() {
+fn unmatched_emphasis_is_literal_in_metadata_and_body() {
     let site = Site::new();
-    let path = "trees/index.md";
-    site.write(path, "# Root\r\n\r\n中文 😀 _unclosed\r\n");
-
-    for command in ["check", "build"] {
-        assert_invalid_emphasis(&site, command, path, 3, 6);
-    }
-}
-
-#[test]
-fn invalid_emphasis_in_metadata_uses_the_original_value_offset() {
-    let site = Site::new();
-    let path = "trees/index.md";
     site.write(
-        path,
-        "---\r\ntaxon: note\r\ntitle:   Note _unclosed  \r\n---\r\n\r\nBody.\r\n",
+        "trees/index.md",
+        "---\r\ntitle: Note _unclosed\r\n---\r\n\r\n中文 😀 **unclosed *still parsed*\r\n",
     );
-
-    assert_invalid_emphasis(&site, "check", path, 3, 15);
-}
-
-#[test]
-fn invalid_emphasis_in_nested_subtree_reports_the_source_file() {
-    let site = Site::new();
-    site.write("Kodama.toml", "[suffix]\nmarkdown = \"markdown\"\n");
-    site.write("trees/index.markdown", "# Root\n\nContent.\n");
-    let path = "trees/notes/source.markdown";
-    site.write(
-        path,
-        concat!(
-            "# Note\n\n",
-            "<remark slug=\"outer\">\n",
-            "Outer body.\n\n",
-            "<proof slug=\"inner\">Inside _unclosed</proof>\n",
-            "</remark>\n",
-        ),
-    );
-
-    assert_invalid_emphasis(&site, "check", path, 6, 28);
-}
-
-#[test]
-fn invalid_emphasis_after_a_subtree_reports_the_original_root_position() {
-    let site = Site::new();
-    let path = "trees/index.md";
-    site.write(
-        path,
-        concat!(
-            "# Root\n\n",
-            "<remark slug=\"child\">\n",
-            "First paragraph.\n\n",
-            "Second paragraph.\n\n",
-            "Third paragraph.\n",
-            "</remark>\n\n",
-            "After _unclosed\n",
-        ),
-    );
-
-    assert_invalid_emphasis(&site, "check", path, 11, 7);
+    let output = site.run(&["check"]);
+    assert!(output.status.success(), "{}", stderr_of(&output));
+    site.build();
+    let html = fs::read_to_string(site.0.join("publish/index.html")).unwrap();
+    assert!(html.contains("Note _unclosed"));
+    assert!(html.contains("**unclosed <em>still parsed</em>"));
 }
 
 #[test]

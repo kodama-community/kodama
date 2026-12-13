@@ -7,8 +7,6 @@ use std::{
     path::Path,
 };
 
-use pulldown_cmark::ParseError;
-
 use crate::line_index::LineIndex;
 
 /// Markdown assembled from original text and generated placeholders/separators.
@@ -130,12 +128,5 @@ impl<'a> MarkdownLocation<'a> {
         let original = self.map.map_or(offset, |map| map.original_offset(offset));
         let (line, column) = LineIndex::new(self.original).line_col_at(self.original, original);
         eyre::eyre!("{}:{line}:{column}: {message}", self.path.display())
-    }
-
-    pub(crate) fn parse_error(self, start: usize, error: ParseError) -> eyre::Error {
-        self.diagnostic(
-            start + error.span.start,
-            format_args!("invalid emphasis: {}", error.message()),
-        )
     }
 }

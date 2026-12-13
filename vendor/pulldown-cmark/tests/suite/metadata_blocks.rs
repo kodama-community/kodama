@@ -1,4 +1,4 @@
-use crate::{test_markdown_error, test_markdown_html};
+use crate::test_markdown_html;
 
 #[test]
 fn metadata_blocks_test_1() {
@@ -18,8 +18,11 @@ fn metadata_blocks_test_2() {
 title: example
 another_field: 0
 "##;
-    let expected = "invalid emphasis at bytes 26..27: unclosed delimiter \"_\"";
-    test_markdown_error(original, expected, false, true, false, false, false, false);
+    let expected = r##"<hr />
+<p>title: example
+another_field: 0</p>
+"##;
+    test_markdown_html(original, expected, false, true, false, false, false, false);
 }
 
 #[test]
@@ -42,8 +45,12 @@ title: example
 another_field: 0
 ---
 "##;
-    let expected = "invalid emphasis at bytes 27..28: unclosed delimiter \"_\"";
-    test_markdown_error(original, expected, false, true, false, false, false, false);
+    let expected = r##"<hr />
+<p>title: example
+another_field: 0</p>
+<hr />
+"##;
+    test_markdown_html(original, expected, false, true, false, false, false, false);
 }
 
 #[test]
@@ -87,8 +94,12 @@ title: example
 another_field: 0
 ---
 "##;
-    let expected = "invalid emphasis at bytes 73..74: unclosed delimiter \"_\"";
-    test_markdown_error(original, expected, false, true, false, false, false, false);
+    let expected = r##"<hr />
+<p>title: example
+another_field: 0</p>
+<hr />
+"##;
+    test_markdown_html(original, expected, false, true, false, false, false, false);
 }
 
 #[test]
@@ -103,8 +114,12 @@ title: example
 another_field: 0
 ---a
 "##;
-    let expected = "invalid emphasis at bytes 75..76: unclosed delimiter \"_\"";
-    test_markdown_error(original, expected, false, true, false, false, false, false);
+    let expected = r##"<hr />
+<p>title: example
+another_field: 0
+---a</p>
+"##;
+    test_markdown_html(original, expected, false, true, false, false, false, false);
 }
 
 #[test]
