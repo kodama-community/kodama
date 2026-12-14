@@ -5,8 +5,8 @@ use std::cmp::max;
 use std::ops::Range;
 
 use crate::parse::{
-    scan_containers, Allocations, FootnoteDef, HeadingAttributes, Item, ItemBody, LinkDef,
-    LINK_MAX_NESTED_PARENS,
+    scan_containers, Allocations, EmphasisMarker, FootnoteDef, HeadingAttributes, Item, ItemBody,
+    LinkDef, LINK_MAX_NESTED_PARENS,
 };
 use crate::strings::CowStr;
 use crate::tree::{Tree, TreeIndex};
@@ -705,6 +705,14 @@ impl<'a, 'b> FirstPass<'a, 'b> {
         let mut last_pipe_ix = start;
         let mut begin_text = start;
         let mut backslash_escaped = false;
+        let boundaries = |ix: usize, count: usize| {
+            delimiter_bounds(
+                &self.text[start..ix],
+                &self.text[ix + count..bytes_len],
+                bytes[ix],
+                mode,
+            )
+        };
 
         let (final_ix, brk) = iterate_special_bytes(self.lookup_table, bytes, start, |ix, byte| {
             match byte {
@@ -837,12 +845,27 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                 }
                 c @ b'*' | c @ b'_' => {
                     let count = 1 + scan_ch_repeat(&bytes[ix + 1..], c);
+                    let marker = match (c, count) {
+                        (b'*', 1) => EmphasisMarker::Star,
+                        (b'*', 2) => EmphasisMarker::DoubleStar,
+                        (b'_', 1) => EmphasisMarker::Underscore,
+                        (b'_', 2) => EmphasisMarker::DoubleUnderscore,
+                        _ => return LoopInstruction::ContinueAndSkip(count - 1),
+                    };
+                    let (can_open, can_close) = if c == b'_' {
+                        boundaries(ix, count)
+                    } else {
+                        (true, true)
+                    };
+                    if !can_open && !can_close {
+                        return LoopInstruction::ContinueAndSkip(count - 1);
+                    }
                     self.tree.append_text(begin_text, ix, backslash_escaped);
                     backslash_escaped = false;
                     self.tree.append(Item {
                         start: ix,
                         end: ix + count,
-                        body: ItemBody::MaybeEmphasis(count),
+                        body: ItemBody::MaybeEmphasis(marker, can_open, can_close),
                     });
                     begin_text = ix + count;
                     LoopInstruction::ContinueAndSkip(count - 1)
@@ -1064,16 +1087,7 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                     }
                 }
                 c @ b'\'' | c @ b'"' => {
-                    let string_suffix = &self.text[ix..];
-                    let can_open =
-                        delim_run_can_open(&self.text[start..], string_suffix, 1, ix - start, mode);
-                    let can_close = delim_run_can_close(
-                        &self.text[start..],
-                        string_suffix,
-                        1,
-                        ix - start,
-                        mode,
-                    );
+                    let (can_open, can_close) = boundaries(ix, 1);
 
                     self.tree.append_text(begin_text, ix, backslash_escaped);
                     backslash_escaped = false;
@@ -2082,71 +2096,25 @@ fn fixup_end_of_definition_list(tree: &mut Tree<Item>, list_ix: TreeIndex) {
     }
 }
 
-/// Determines whether a smart quote can open at the given index.
-/// suffix is &s[ix..], which is passed in as an optimization, since taking
-/// a string subslice is O(n).
-fn delim_run_can_open(
-    s: &str,
-    suffix: &str,
-    run_len: usize,
-    ix: usize,
-    mode: TableParseMode,
-) -> bool {
-    let delim = suffix.as_bytes()[0];
-    let next_char = if let Some(c) = suffix[run_len..].chars().next() {
-        c
-    } else {
-        return false;
+fn delimiter_bounds(before: &str, after: &str, marker: u8, mode: TableParseMode) -> (bool, bool) {
+    let prev = before.chars().next_back().unwrap_or(' ');
+    let next = after.chars().next().unwrap_or(' ');
+    let whitespace = |c: char| {
+        // CommonMark's Zs + TAB/LF/FF/CR excludes four Rust whitespace characters.
+        c.is_whitespace()
+            && (marker != b'_' || !matches!(c, '\u{b}' | '\u{85}' | '\u{2028}' | '\u{2029}'))
     };
-    if next_char.is_whitespace() {
-        return false;
-    }
-    if ix == 0 {
-        return true;
-    }
-    if mode == TableParseMode::Active {
-        if s.as_bytes()[..ix].ends_with(b"|") && !s.as_bytes()[..ix].ends_with(br"\|") {
-            return true;
-        }
-        if next_char == '|' {
-            return false;
-        }
-    }
-    let prev_char = s[..ix].chars().last().unwrap();
+    let in_table = mode == TableParseMode::Active;
+    let left_space = whitespace(prev) || (in_table && prev == '|' && !before.ends_with(r"\|"));
+    let right_space = whitespace(next) || (in_table && next == '|');
 
-    prev_char.is_whitespace()
-        || is_punctuation(prev_char) && (delim != b'\'' || ![']', ')'].contains(&prev_char))
-}
-
-/// Determines whether a smart quote can close at the given index.
-fn delim_run_can_close(
-    s: &str,
-    suffix: &str,
-    run_len: usize,
-    ix: usize,
-    mode: TableParseMode,
-) -> bool {
-    if ix == 0 {
-        return false;
-    }
-    let prev_char = s[..ix].chars().last().unwrap();
-    if prev_char.is_whitespace() {
-        return false;
-    }
-    let next_char = if let Some(c) = suffix[run_len..].chars().next() {
-        c
-    } else {
-        return true;
-    };
-    if mode == TableParseMode::Active {
-        if s.as_bytes()[..ix].ends_with(b"|") && !s.as_bytes()[..ix].ends_with(br"\|") {
-            return false;
-        }
-        if next_char == '|' {
-            return true;
-        }
-    }
-    next_char.is_whitespace() || is_punctuation(next_char)
+    // CommonMark rules 2/4/6/8: the inner edge must touch non-whitespace;
+    // the outer edge must touch whitespace or punctuation.
+    let can_open = !right_space
+        && (left_space || is_punctuation(prev))
+        && !(marker == b'\'' && matches!(prev, ']' | ')'));
+    let can_close = !left_space && (right_space || is_punctuation(next));
+    (can_open, can_close)
 }
 
 fn create_lut(options: &Options) -> LookupTable {

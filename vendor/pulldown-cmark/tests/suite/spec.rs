@@ -536,7 +536,7 @@ a------
 
 ---a---
 "##;
-    let expected = r##"<p><em> </em> <em> </em> a</p>
+    let expected = r##"<p>_ _ _ _ a</p>
 <p>a------</p>
 <p>---a---</p>
 "##;
@@ -4829,7 +4829,7 @@ fn spec_test_357() {
 fn spec_test_358() {
     let original = r##"_ foo bar_
 "##;
-    let expected = r##"<p><em> foo bar</em></p>
+    let expected = r##"<p>_ foo bar_</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4839,7 +4839,7 @@ fn spec_test_358() {
 fn spec_test_359() {
     let original = r##"a_"foo"_
 "##;
-    let expected = r##"<p>a<em>"foo"</em></p>
+    let expected = r##"<p>a_"foo"_</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4849,7 +4849,7 @@ fn spec_test_359() {
 fn spec_test_360() {
     let original = r##"foo_bar_
 "##;
-    let expected = r##"<p>foo<em>bar</em></p>
+    let expected = r##"<p>foo_bar_</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4859,7 +4859,7 @@ fn spec_test_360() {
 fn spec_test_361() {
     let original = r##"5_6_78
 "##;
-    let expected = r##"<p>5<em>6</em>78</p>
+    let expected = r##"<p>5_6_78</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4869,7 +4869,7 @@ fn spec_test_361() {
 fn spec_test_362() {
     let original = r##"пристаням_стремятся_
 "##;
-    let expected = r##"<p>пристаням<em>стремятся</em></p>
+    let expected = r##"<p>пристаням_стремятся_</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4879,7 +4879,7 @@ fn spec_test_362() {
 fn spec_test_363() {
     let original = r##"aa_"bb"_cc
 "##;
-    let expected = r##"<p>aa<em>"bb"</em>cc</p>
+    let expected = r##"<p>aa_"bb"_cc</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4960,7 +4960,7 @@ fn spec_test_370() {
 fn spec_test_371() {
     let original = r##"_foo bar _
 "##;
-    let expected = r##"<p><em>foo bar </em></p>
+    let expected = r##"<p>_foo bar _</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4970,7 +4970,7 @@ fn spec_test_371() {
 fn spec_test_372() {
     let original = r##"_(_foo)
 "##;
-    let expected = r##"<p><em>(</em>foo)</p>
+    let expected = r##"<p>_(_foo)</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4980,7 +4980,7 @@ fn spec_test_372() {
 fn spec_test_373() {
     let original = r##"_(_foo_)_
 "##;
-    let expected = r##"<p><em>(</em>foo<em>)</em></p>
+    let expected = r##"<p><em>(<em>foo</em>)</em></p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -4990,7 +4990,7 @@ fn spec_test_373() {
 fn spec_test_374() {
     let original = r##"_foo_bar
 "##;
-    let expected = r##"<p><em>foo</em>bar</p>
+    let expected = r##"<p>_foo_bar</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5000,7 +5000,7 @@ fn spec_test_374() {
 fn spec_test_375() {
     let original = r##"_пристаням_стремятся
 "##;
-    let expected = r##"<p><em>пристаням</em>стремятся</p>
+    let expected = r##"<p>_пристаням_стремятся</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5010,7 +5010,7 @@ fn spec_test_375() {
 fn spec_test_376() {
     let original = r##"_foo_bar_baz_
 "##;
-    let expected = r##"<p><em>foo</em>bar<em>baz</em></p>
+    let expected = r##"<p><em>foo_bar_baz</em></p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5080,7 +5080,7 @@ fn spec_test_382() {
 fn spec_test_383() {
     let original = r##"__ foo bar__
 "##;
-    let expected = r##"<p><strong> foo bar</strong></p>
+    let expected = r##"<p>__ foo bar__</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5091,8 +5091,8 @@ fn spec_test_384() {
     let original = r##"__
 foo bar__
 "##;
-    let expected = r##"<p><strong>
-foo bar</strong></p>
+    let expected = r##"<p>__
+foo bar__</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5102,7 +5102,7 @@ foo bar</strong></p>
 fn spec_test_385() {
     let original = r##"a__"foo"__
 "##;
-    let expected = r##"<p>a<strong>"foo"</strong></p>
+    let expected = r##"<p>a__"foo"__</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5112,7 +5112,7 @@ fn spec_test_385() {
 fn spec_test_386() {
     let original = r##"foo__bar__
 "##;
-    let expected = r##"<p>foo<strong>bar</strong></p>
+    let expected = r##"<p>foo__bar__</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5122,7 +5122,7 @@ fn spec_test_386() {
 fn spec_test_387() {
     let original = r##"5__6__78
 "##;
-    let expected = r##"<p>5<strong>6</strong>78</p>
+    let expected = r##"<p>5__6__78</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5132,7 +5132,7 @@ fn spec_test_387() {
 fn spec_test_388() {
     let original = r##"пристаням__стремятся__
 "##;
-    let expected = r##"<p>пристаням<strong>стремятся</strong></p>
+    let expected = r##"<p>пристаням__стремятся__</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5142,7 +5142,7 @@ fn spec_test_388() {
 fn spec_test_389() {
     let original = r##"__foo, __bar__, baz__
 "##;
-    let expected = r##"<p><strong>foo, </strong>bar<strong>, baz</strong></p>
+    let expected = r##"<p><strong>foo, <strong>bar</strong>, baz</strong></p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5221,7 +5221,7 @@ fn spec_test_396() {
 fn spec_test_397() {
     let original = r##"__foo bar __
 "##;
-    let expected = r##"<p><strong>foo bar </strong></p>
+    let expected = r##"<p>__foo bar __</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5231,7 +5231,7 @@ fn spec_test_397() {
 fn spec_test_398() {
     let original = r##"__(__foo)
 "##;
-    let expected = r##"<p><strong>(</strong>foo)</p>
+    let expected = r##"<p>__(__foo)</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5250,7 +5250,7 @@ fn spec_test_399() {
 fn spec_test_400() {
     let original = r##"__foo__bar
 "##;
-    let expected = r##"<p><strong>foo</strong>bar</p>
+    let expected = r##"<p>__foo__bar</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5260,7 +5260,7 @@ fn spec_test_400() {
 fn spec_test_401() {
     let original = r##"__пристаням__стремятся
 "##;
-    let expected = r##"<p><strong>пристаням</strong>стремятся</p>
+    let expected = r##"<p>__пристаням__стремятся</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5270,7 +5270,7 @@ fn spec_test_401() {
 fn spec_test_402() {
     let original = r##"__foo__bar__baz__
 "##;
-    let expected = r##"<p><strong>foo</strong>bar<strong>baz</strong></p>
+    let expected = r##"<p><strong>foo__bar__baz</strong></p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5321,7 +5321,7 @@ fn spec_test_406() {
 fn spec_test_407() {
     let original = r##"_foo _bar_ baz_
 "##;
-    let expected = r##"<p><em>foo </em>bar<em> baz</em></p>
+    let expected = r##"<p><em>foo <em>bar</em> baz</em></p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5331,7 +5331,7 @@ fn spec_test_407() {
 fn spec_test_408() {
     let original = r##"__foo_ bar_
 "##;
-    let expected = r##"<p>__foo<em> bar</em></p>
+    let expected = r##"<p>__foo_ bar_</p>
 "##;
     test_markdown_html(original, expected, false, false, false, false, false, false);
 }
@@ -5488,7 +5488,7 @@ fn spec_test_424() {
 fn spec_test_425() {
     let original = r##"__foo __bar__ baz__
 "##;
-    let expected = r##"<p><strong>foo </strong>bar<strong> baz</strong></p>
+    let expected = r##"<p><strong>foo <strong>bar</strong> baz</strong></p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -5498,7 +5498,7 @@ fn spec_test_425() {
 fn spec_test_426() {
     let original = r##"____foo__ bar__
 "##;
-    let expected = r##"<p>____foo<strong> bar</strong></p>
+    let expected = r##"<p>____foo__ bar__</p>
 "##;
     test_markdown_html(original, expected, false, false, false, false, false, false);
 }

@@ -51,10 +51,19 @@ pub(crate) struct Item {
     pub body: ItemBody,
 }
 
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub(crate) enum EmphasisMarker {
+    Star,
+    DoubleStar,
+    Underscore,
+    DoubleUnderscore,
+}
+
 #[derive(Debug, PartialEq, Clone, Default)]
 pub(crate) enum ItemBody {
     // These are possible inline items, need to be resolved in second pass.
-    MaybeEmphasis(usize),      // length of an asterisk or underscore run
+    // marker, can_open, can_close
+    MaybeEmphasis(EmphasisMarker, bool, bool),
     MaybeStrikethrough(usize), // length of a tilde run
     // brace context
     MaybeMath(u8),
@@ -1048,29 +1057,36 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
     }
 
     fn handle_emphasis(&mut self) {
-        // At most one pending opener for each of *, **, _ and __.
-        let mut pending: Vec<(&str, TreeIndex)> = Vec::new();
+        // Underscores can open repeatedly. A stack per marker avoids rescanning other runs.
+        let mut pending: [Vec<TreeIndex>; 4] = Default::default();
         let mut prev: Option<TreeIndex> = None;
         let mut cur = self.tree.cur();
         while let Some(cur_ix) = cur {
-            if let ItemBody::MaybeEmphasis(count) = self.tree[cur_ix].item.body {
+            if let ItemBody::MaybeEmphasis(marker, can_open, can_close) =
+                self.tree[cur_ix].item.body
+            {
                 let item = &mut self.tree[cur_ix].item;
                 item.body = ItemBody::Text {
                     backslash_escaped: false,
                 };
-                let marker = &self.text[item.start..item.end];
-                if let Some(i) = pending.iter().position(|&(m, _)| m == marker) {
-                    let open = pending[i].1;
+                let stack = &mut pending[marker as usize];
+                let opener = if can_close { stack.pop() } else { None };
+                if let Some(open) = opener {
                     // Intervening openers stay literal: pairs cannot cross.
-                    pending.truncate(i);
+                    for other in &mut pending {
+                        while other.last().is_some_and(|&ix| ix > open) {
+                            other.pop();
+                        }
+                    }
                     let end = item.end;
                     let next = self.tree[cur_ix].next;
                     let child = self.tree[open].next;
                     self.tree[prev.unwrap()].next = None;
-                    self.tree[open].item.body = if count == 2 {
-                        ItemBody::Strong
-                    } else {
-                        ItemBody::Emphasis
+                    self.tree[open].item.body = match marker {
+                        EmphasisMarker::Star | EmphasisMarker::Underscore => ItemBody::Emphasis,
+                        EmphasisMarker::DoubleStar | EmphasisMarker::DoubleUnderscore => {
+                            ItemBody::Strong
+                        }
                     };
                     self.tree[open].item.end = end;
                     self.tree[open].child = child;
@@ -1079,8 +1095,8 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                     cur = next;
                     continue;
                 }
-                if count <= 2 {
-                    pending.push((marker, cur_ix));
+                if can_open {
+                    stack.push(cur_ix);
                 }
             }
             prev = cur;

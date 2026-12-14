@@ -2985,10 +2985,10 @@ _**
   ^_
 "##;
     let expected = r##"<ul>
-<li><em>
-</em>**
+<li>_
+<em>**
 ___
-^_</li>
+^</em></li>
 </ul>
 "##;
     test_markdown_html(original, expected, false, false, false, false, false, false);

@@ -467,7 +467,7 @@ H2-2 {#foo**bar**baz}
 "##;
     let expected = r##"<p>H1 {#<code>code</code>}
 ==</p>
-<p>H2-1 {#foo<strong>bar</strong>baz}</p>
+<p>H2-1 {#foo__bar__baz}</p>
 <hr />
 <p>H2-2 {#foo<strong>bar</strong>baz}
 --</p>

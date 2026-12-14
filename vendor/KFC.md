@@ -1,14 +1,28 @@
 # (Experimental) Kodama Flavored CommonMark
 
-This specification amends [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/). Unless stated below, the CommonMark specification applies.
+KFC amends [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/). For the [optional extensions](https://docs.rs/pulldown-cmark/0.13.5/pulldown_cmark/struct.Options.html) `ENABLE_MATH`, `ENABLE_FOOTNOTES`, and `ENABLE_STRIKETHROUGH`, the [pulldown-cmark 0.13.5 parser](https://docs.rs/crate/pulldown-cmark/0.13.5/source/src/parse.rs) defines any rules not specified below.
 
-- Reference-link, reference-image, and footnote labels are case-sensitive, without Unicode case folding.
-- Named and numeric HTML character references are not decoded in Markdown, including in link destinations and titles. `&copy;`, `&#169;`, and `&#xA9;` remain as written; use `©` for the character itself. Write Markdown URLs as `/?a=1&b=2`, not `/?a=1&amp;b=2`. This does not affect raw HTML or the escaping of text and attribute values when rendering to HTML.
-- Math delimiters no longer have whitespace or word-boundary restrictions.
-- Markdown delimiters do not produce superscripts or subscripts. Write them in math spans, for example `$x_i^2$`, `$\mathrm{H}^{+}$`, or `$\mathrm{NH}_4^{+}$`. KFC identifies the math span; the TeX renderer interprets `^` and `_` inside it. Outside math, `^` is not a formatting delimiter and `_…_` remains emphasis.
-- When strikethrough is enabled, `~` and `~~` are both strikethrough delimiters with no whitespace, punctuation, or word-boundary restrictions. Delimiters pair only with runs of the same length and can nest. Unmatched or escaped delimiters, and tildes inside code or math, are not parsed as strikethrough.
-- Headings use ATX syntax (`#` through `######`) only; Setext headings are not recognized.
-- Code blocks use backtick fences only; tilde fences and indented code blocks are not supported.
-- Thematic breaks use only `-` markers; `*` and `_` markers are not recognized as thematic breaks.
-- Emphasis (`*`, `_`) and strong emphasis (`**`, `__`) have no whitespace, punctuation, or word-boundary restrictions. Delimiters pair only with identical delimiters. Pairs can nest. If pairs would cross, the first to close wins. Unmatched delimiters and runs of three or more identical markers remain literal text rather than causing syntax errors.
-- `==…==` is ordinary text, not an inline highlight delimiter.
+## Blocks
+
+Headings must use ATX syntax, code blocks must use backtick fences, and thematic breaks must use `-`.
+
+## References and text
+
+- Footnotes use `[^id]` and `[^id]: text`. Reference link, reference image, and footnote labels are case-sensitive (no Unicode case folding).
+- HTML character references stay literal in Markdown, including link destinations and titles. Write `©` and `/?a=1&b=2` directly. Raw HTML and HTML output escaping are unchanged.
+
+## Inline delimiters
+
+Whitespace, punctuation, and word boundaries do not restrict `*`, `~`, or `$` runs. Only `_` and `__` retain CommonMark’s [opening and closing conditions](https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis). Use CommonMark backslash escapes for literal markers, e.g. `\$5 to \$10`.
+
+`$…$` is inline math; `$$…$$` is display math. TeX handles scripts in math, e.g. `$x_i^2$`. Markdown has no superscript, subscript, or `==…==` highlight syntax.
+
+### Strikethrough and emphasis
+
+Pair strikethrough (`~`, `~~`) first. Then pair emphasis (`*`, `_`) and strong emphasis (`**`, `__`) together, treating each strikethrough’s contents as a separate scope. Both passes skip code and math contents.
+
+In each pass, scan maximal runs of the same unescaped marker from left to right within each inline scope. Runs of three or more markers stay literal. A shorter run closes the nearest identical unmatched opener if it can. Otherwise it opens if allowed. Pairs can nest but cannot cross: intervening unmatched openers become literal when a pair closes. All unpaired runs stay literal.
+
+- `foo_bar_baz` stays literal; `foo*bar*baz` emphasizes `bar`.
+- `*a _b* c_` emphasizes `a _b` (first to close wins).
+- `*a ~b* c~` strikes out `b* c` (strikethrough wins).
