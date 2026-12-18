@@ -15,7 +15,13 @@ Headings must use ATX syntax, code blocks must use backtick fences, and thematic
 
 Whitespace, punctuation, and word boundaries do not restrict `*`, `~`, or `$` runs. Only `_` and `__` retain CommonMark’s [opening and closing conditions](https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis). Use CommonMark backslash escapes for literal markers, e.g. `\$5 to \$10`.
 
-`$…$` is inline math; `$$…$$` is display math. TeX handles scripts in math, e.g. `$x_i^2$`. Markdown has no superscript, subscript, or `==…==` highlight syntax.
+`$…$` and `\(…\)` are inline math; `$$…$$` and `\[…\]` are display math. A backslash opener pairs with the first unescaped closer of its kind, without nesting. Empty display math is allowed; empty inline math is not. Unpaired backslash delimiters follow CommonMark backslash escaping.
+
+Inline math stays within one inline scope. Display math may occur anywhere in a paragraph, including between runs of prose. Inside a matched display span, Markdown block syntax and blank lines are literal math content. Continuation lines must still belong to the enclosing containers: strip their required prefixes, and never extend a quote, list item, or footnote to find a closer. Only actual math spans protect their contents: unmatched delimiters and markers in code, HTML attributes, or link destinations do not affect block parsing.
+
+In table headers and body rows, `|` inside any matched inline or display math span is literal TeX, not a cell separator. Preserve `\|` verbatim inside math; it is a TeX command, not a table escape. For example, `| \(x|y\) | z |` has two cells.
+
+TeX handles scripts in math, e.g. `$x_i^2$`. Markdown has no superscript, subscript, or `==…==` highlight syntax.
 
 ### Strikethrough and emphasis
 

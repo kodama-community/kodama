@@ -10,13 +10,13 @@ use crate::parse::{
 };
 use crate::strings::CowStr;
 use crate::tree::{Tree, TreeIndex};
-use crate::Options;
 use crate::{
     linklabel::{scan_link_label_rest, LinkLabel},
     HeadingLevel,
 };
 use crate::{scanners::*, MetadataBlockKind};
-use core::cell::Cell;
+use crate::{Event, Options, Parser};
+use core::cell::{Cell, OnceCell};
 
 use crate::parse::ListFlags;
 
@@ -27,18 +27,7 @@ pub(crate) fn run_first_pass(text: &str, options: Options) -> (Tree<Item>, Alloc
     // we'll need.
     let start_capacity = max(128, text.len() / 32);
     let lookup_table = &create_lut(&options);
-    let first_pass = FirstPass {
-        text,
-        tree: Tree::with_capacity(start_capacity),
-        begin_list_item: None,
-        last_line_blank: false,
-        allocs: Allocations::new(),
-        options,
-        lookup_table,
-        brace_context_next: 0,
-        brace_context_stack: Vec::new(),
-    };
-    first_pass.run()
+    FirstPass::new(text, options, lookup_table, start_capacity).run()
 }
 
 // Each level of brace nesting adds another entry to a hash table.
@@ -64,9 +53,30 @@ struct FirstPass<'a, 'b> {
     /// Math environment brace nesting.
     brace_context_stack: Vec<u8>,
     brace_context_next: usize,
+    last_display_closers: OnceCell<(usize, usize)>,
 }
 
 impl<'a, 'b> FirstPass<'a, 'b> {
+    fn new(
+        text: &'a str,
+        options: Options,
+        lookup_table: &'b LookupTable,
+        capacity: usize,
+    ) -> Self {
+        Self {
+            text,
+            tree: Tree::with_capacity(capacity),
+            begin_list_item: None,
+            last_line_blank: false,
+            allocs: Allocations::new(),
+            options,
+            lookup_table,
+            brace_context_next: 0,
+            brace_context_stack: Vec::new(),
+            last_display_closers: OnceCell::new(),
+        }
+    }
+
     fn run(mut self) -> (Tree<Item>, Allocations<'a>) {
         let mut ix = 0;
         while ix < self.text.len() {
@@ -418,7 +428,7 @@ impl<'a, 'b> FirstPass<'a, 'b> {
     /// Call this at the end of the line to parse that. If it succeeeds,
     /// this returns the LineStart for the new line.
     fn scan_next_line_or_lazy_continuation<'input>(
-        &mut self,
+        &self,
         bytes: &'input [u8],
     ) -> Option<LineStart<'input>> {
         let mut line_start = LineStart::new(bytes);
@@ -468,6 +478,51 @@ impl<'a, 'b> FirstPass<'a, 'b> {
         Some(ix)
     }
 
+    /// Header detection and cell splitting must agree on exactly the same pipes.
+    fn table_pipes<'r>(&self, row: &'r str) -> impl Iterator<Item = usize> + 'r {
+        let mut math = Vec::new();
+        if self.options.contains(Options::ENABLE_MATH)
+            && row.contains('|')
+            && row.contains(['$', '\\'])
+        {
+            let mut probe = FirstPass::new(row, self.options, self.lookup_table, 16);
+            probe.tree.append(Item {
+                start: 0,
+                end: row.len(),
+                body: ItemBody::TableRow,
+            });
+            probe.tree.push();
+            probe.parse_line(0, None, TableParseMode::Disabled);
+            let parser: Parser<'_> =
+                Parser::from_parts(row, self.options, None, probe.tree, probe.allocs);
+            for (event, range) in parser.into_offset_iter() {
+                if matches!(event, Event::InlineMath(_) | Event::DisplayMath(_)) {
+                    math.push(range);
+                }
+            }
+        }
+        let mut math = math.into_iter().peekable();
+        raw_table_pipes(row).filter(move |&ix| {
+            while math.peek().is_some_and(|span| span.end <= ix) {
+                math.next();
+            }
+            !math.peek().is_some_and(|span| span.contains(&ix))
+        })
+    }
+
+    fn count_header_cols(&self, row: &str) -> usize {
+        let row = row.trim_matches([' ', '\t']);
+        let mut pipes = self.table_pipes(row);
+        let Some(first) = pipes.next() else { return 0 };
+        let mut cols = usize::from(first != 0);
+        let mut last = first;
+        for pipe in pipes {
+            cols += 1;
+            last = pipe;
+        }
+        cols + usize::from(last + 1 != row.len())
+    }
+
     /// Call this when containers are taken care of.
     /// Returns bytes scanned, row_ix
     fn parse_table_row_inner(
@@ -482,6 +537,12 @@ impl<'a, 'b> FirstPass<'a, 'b> {
         let bytes = self.text.as_bytes();
         let mut cells = 0;
         let mut final_cell_ix = None;
+        let row = self.text[ix..].split(['\r', '\n']).next().unwrap();
+        let row_end = ix + row.len();
+        let mut pipes = self
+            .table_pipes(row)
+            .map(move |offset| ix + offset)
+            .peekable();
 
         let old_cur = self.tree.cur();
         let row_ix = self.tree.append(Item {
@@ -492,7 +553,9 @@ impl<'a, 'b> FirstPass<'a, 'b> {
         self.tree.push();
 
         loop {
-            ix += scan_ch(&bytes[ix..], b'|');
+            if pipes.next_if_eq(&ix).is_some() {
+                ix += 1;
+            }
             let start_ix = ix;
             ix += scan_whitespace_no_nl(&bytes[ix..]);
 
@@ -507,7 +570,8 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                 body: ItemBody::TableCell,
             });
             self.tree.push();
-            let (next_ix, _brk) = self.parse_line(ix, None, TableParseMode::Active);
+            let next_ix = pipes.peek().copied().unwrap_or(row_end);
+            self.parse_line(ix, Some(next_ix), TableParseMode::Active);
 
             self.tree[cell_ix].item.end = next_ix;
             self.tree.pop();
@@ -582,6 +646,113 @@ impl<'a, 'b> FirstPass<'a, 'b> {
         Some((ix, row_ix))
     }
 
+    /// Only a display span recognized by the inline parser can override a block
+    /// boundary. Keep speculative tokens and allocations out of the document.
+    fn display_math_end(&self, start: usize, boundary: usize) -> Option<usize> {
+        if !self.options.contains(Options::ENABLE_MATH) || boundary == self.text.len() {
+            return None;
+        }
+        let prefix = &self.text[start..boundary];
+        if !prefix.contains("$$") && !prefix.contains("\\[") {
+            return None;
+        }
+        // Repeated unmatched openers must not each scan to the end of the document.
+        let &(last_dollar, last_bracket) = self.last_display_closers.get_or_init(|| {
+            let last = |marker: &str| {
+                self.text
+                    .rmatch_indices(marker)
+                    .find_map(|(ix, _)| {
+                        let escapes = scan_rev_while(&self.text.as_bytes()[..ix], |b| b == b'\\');
+                        (escapes % 2 == 0).then_some(ix)
+                    })
+                    .unwrap_or(0)
+            };
+            (last("$$"), last("\\]"))
+        });
+        if boundary > last_dollar.max(last_bracket) {
+            return None;
+        }
+
+        let mut probe = FirstPass::new(self.text, self.options, self.lookup_table, 32);
+        let paragraph = probe.tree.append(Item {
+            start,
+            end: boundary,
+            body: ItemBody::Paragraph,
+        });
+        probe.tree.push();
+        let mut ix = start;
+        let mut dollars = false;
+        let mut brackets = false;
+        let mut possible_close = false;
+        let mut container_end = self.text.len();
+        while ix < self.text.len() {
+            if ix != start {
+                let mut line = LineStart::new(&self.text.as_bytes()[ix..]);
+                let depth = scan_containers(&self.tree, &mut line, self.options, false);
+                if ix >= boundary && depth != self.tree.spine_len() {
+                    // Earlier lazy lines already belong to the paragraph. A later
+                    // one can affect inline precedence, but cannot close this span.
+                    if !possible_close {
+                        return None;
+                    }
+                    container_end = container_end.min(ix);
+                }
+                line.scan_all_space();
+                ix += line.bytes_scanned();
+            }
+            let (end, brk) = probe.parse_line(ix, None, TableParseMode::Disabled);
+            let line = &self.text[ix..end];
+            possible_close |=
+                (dollars && line.contains("$$")) || (brackets && line.contains("\\]"));
+            // A code span or link starting before the opener may close on a
+            // later ordinary line. Resolve the whole candidate paragraph.
+            if end == boundary
+                || (possible_close
+                    && self
+                        .scan_next_line_or_lazy_continuation(&self.text.as_bytes()[end..])
+                        .is_none())
+            {
+                possible_close = false;
+                probe.tree[paragraph].item.end = end;
+                let parser: Parser<'_> = Parser::from_parts(
+                    &self.text[..end],
+                    self.options,
+                    None,
+                    probe.tree.clone(),
+                    probe.allocs.clone(),
+                );
+                dollars = false;
+                brackets = false;
+                for (event, span) in parser.into_offset_iter() {
+                    if span.start >= boundary {
+                        continue;
+                    }
+                    match event {
+                        Event::DisplayMath(_)
+                            if span.end > boundary && span.end <= container_end =>
+                        {
+                            return Some(span.end);
+                        }
+                        Event::Text(_) => {
+                            dollars |= self.text[span.start..].starts_with("$$");
+                            brackets |= span.start > start
+                                && self.text.as_bytes()[span.start - 1..].starts_with(b"\\[");
+                        }
+                        _ => {}
+                    }
+                }
+                dollars &= end <= last_dollar;
+                brackets &= end <= last_bracket;
+                if container_end < self.text.len() || (!dollars && !brackets) {
+                    return None;
+                }
+            }
+            probe.tree.append(brk?);
+            ix = end;
+        }
+        None
+    }
+
     /// Returns offset of line start after paragraph.
     fn parse_paragraph(&mut self, start_ix: usize, tasklist_marker: Option<Item>) -> usize {
         let body = if let Some(ItemBody::DefinitionList(_)) =
@@ -617,6 +788,7 @@ impl<'a, 'b> FirstPass<'a, 'b> {
 
         let bytes = self.text.as_bytes();
         let mut ix = start_ix;
+        let mut protected_until = start_ix;
         loop {
             let scan_mode = if self.options.contains(Options::ENABLE_TABLES) && ix == start_ix {
                 TableParseMode::Scan
@@ -658,23 +830,24 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                 }) if bytes[start] == b'\\' => Some(start),
                 _ => None,
             };
-            if !line_start.scan_space(4) {
-                let ix_new = ix + line_start.bytes_scanned();
-                // first check for non-empty lists, then for other interrupts
-                let suffix = &self.text[ix_new..];
-                if self.scan_paragraph_interrupt(suffix, current_container, tree_position) {
+            let interrupts = ix >= protected_until
+                && !line_start.scan_space(4)
+                && self.scan_paragraph_interrupt(
+                    &self.text[ix + line_start.bytes_scanned()..],
+                    current_container,
+                    tree_position,
+                );
+            line_start.scan_all_space();
+            if ix >= protected_until && (interrupts || line_start.is_at_eol()) {
+                if current_container {
+                    protected_until = self.display_math_end(start_ix, ix).unwrap_or(ix);
+                }
+                if ix >= protected_until {
                     if let Some(pos) = trailing_backslash_pos {
                         self.tree.append_text(pos, pos + 1, false);
                     }
                     break;
                 }
-            }
-            line_start.scan_all_space();
-            if line_start.is_at_eol() {
-                if let Some(pos) = trailing_backslash_pos {
-                    self.tree.append_text(pos, pos + 1, false);
-                }
-                break;
             }
             ix = next_ix + line_start.bytes_scanned();
             if let Some(item) = brk {
@@ -701,8 +874,7 @@ impl<'a, 'b> FirstPass<'a, 'b> {
             None => bytes,
         };
         let bytes_len = bytes.len();
-        let mut pipes = 0;
-        let mut last_pipe_ix = start;
+        let mut has_pipe = false;
         let mut begin_text = start;
         let mut backslash_escaped = false;
         let boundaries = |ix: usize, count: usize| {
@@ -717,10 +889,6 @@ impl<'a, 'b> FirstPass<'a, 'b> {
         let (final_ix, brk) = iterate_special_bytes(self.lookup_table, bytes, start, |ix, byte| {
             match byte {
                 b'\n' | b'\r' => {
-                    if let TableParseMode::Active = mode {
-                        return LoopInstruction::BreakAtWith(ix, None);
-                    }
-
                     let mut i = ix;
                     let eol_bytes = scan_eol(&bytes[ix..]).unwrap();
 
@@ -740,7 +908,7 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                         );
                     }
 
-                    if mode == TableParseMode::Scan && pipes > 0 {
+                    if mode == TableParseMode::Scan && has_pipe {
                         // check if we may be parsing a table
                         let next_line_ix = ix + eol_bytes;
                         let mut line_start = LineStart::new(&bytes[next_line_ix..]);
@@ -752,12 +920,12 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                                 scan_table_head(&bytes[table_head_ix..]);
 
                             if table_head_bytes > 0 {
-                                // computing header count from number of pipes
-                                let header_count =
-                                    count_header_cols(bytes, pipes, start, last_pipe_ix);
+                                let header_count = self.count_header_cols(&self.text[start..ix]);
 
                                 // make sure they match the number of columns we find in separator line
-                                if alignment.len() == header_count {
+                                if alignment.len() == header_count
+                                    && self.display_math_end(start, next_line_ix).is_none()
+                                {
                                     let alignment_ix = self.allocs.allocate_alignment(alignment);
                                     let end_ix = table_head_ix + table_head_bytes;
                                     return LoopInstruction::BreakAtWith(
@@ -805,7 +973,18 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                 b'\\' => {
                     if ix + 1 < bytes_len && is_ascii_punctuation(bytes[ix + 1]) {
                         self.tree.append_text(begin_text, ix, backslash_escaped);
-                        if bytes[ix + 1] == b'`' {
+                        if self.options.contains(Options::ENABLE_MATH)
+                            && matches!(bytes[ix + 1], b'(' | b')' | b'[' | b']')
+                        {
+                            self.tree.append(Item {
+                                start: ix,
+                                end: ix + 2,
+                                body: ItemBody::MaybeBracketMath(bytes[ix + 1]),
+                            });
+                            begin_text = ix + 2;
+                            backslash_escaped = false;
+                            LoopInstruction::ContinueAndSkip(1)
+                        } else if bytes[ix + 1] == b'`' {
                             let count = 1 + scan_ch_repeat(&bytes[(ix + 2)..], b'`');
                             self.tree.append(Item {
                                 start: ix + 1,
@@ -1023,15 +1202,8 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                     LoopInstruction::ContinueAndSkip(0)
                 }
                 b'|' => {
-                    if ix != 0 && bytes[ix - 1] == b'\\' {
-                        LoopInstruction::ContinueAndSkip(0)
-                    } else if let TableParseMode::Active = mode {
-                        LoopInstruction::BreakAtWith(ix, None)
-                    } else {
-                        last_pipe_ix = ix;
-                        pipes += 1;
-                        LoopInstruction::ContinueAndSkip(0)
-                    }
+                    has_pipe = true;
+                    LoopInstruction::ContinueAndSkip(0)
                 }
                 b'.' => {
                     if ix + 2 < bytes.len() && bytes[ix + 1] == b'.' && bytes[ix + 2] == b'.' {
@@ -1843,35 +2015,10 @@ impl<'a, 'b> FirstPass<'a, 'b> {
             return false;
         }
 
-        // Checking if something's a valid table or not requires looking at two lines.
-        // First line, count unescaped pipes.
-        let mut pipes = 0;
-        let mut next_line_ix = 0;
-        let mut bsesc = false;
-        let mut last_pipe_ix = 0;
-        for (i, &byte) in bytes.iter().enumerate() {
-            match byte {
-                b'\\' => {
-                    bsesc = true;
-                    continue;
-                }
-                b'|' if !bsesc => {
-                    pipes += 1;
-                    last_pipe_ix = i;
-                }
-                b'\r' | b'\n' => {
-                    next_line_ix = i + scan_eol(&bytes[i..]).unwrap();
-                    break;
-                }
-                _ => {}
-            }
-            bsesc = false;
-        }
-
-        // scan_eol can't return 0, so this can't be zero
-        if next_line_ix == 0 {
+        let Some(end) = text.find(['\r', '\n']) else {
             return false;
-        }
+        };
+        let next_line_ix = end + scan_eol(&bytes[end..]).unwrap();
 
         // Scan the table head. The part that looks like:
         //
@@ -1898,11 +2045,7 @@ impl<'a, 'b> FirstPass<'a, 'b> {
             return false;
         }
 
-        // computing header count from number of pipes
-        let header_count = count_header_cols(bytes, pipes, 0, last_pipe_ix);
-
-        // make sure they match the number of columns we find in separator line
-        alignment.len() == header_count
+        alignment.len() == self.count_header_cols(&text[..end])
     }
 
     /// Extracts and parses a heading attribute block if exists.
@@ -1934,6 +2077,11 @@ impl<'a, 'b> FirstPass<'a, 'b> {
     }
 }
 
+pub(crate) fn raw_table_pipes(row: &str) -> impl Iterator<Item = usize> + '_ {
+    row.match_indices('|')
+        .filter_map(move |(ix, _)| (ix == 0 || row.as_bytes()[ix - 1] != b'\\').then_some(ix))
+}
+
 /// Scanning modes for `Parser`'s `parse_line` method.
 #[derive(PartialEq, Eq, Copy, Clone)]
 enum TableParseMode {
@@ -1943,28 +2091,6 @@ enum TableParseMode {
     Active,
     /// Inside a paragraph, not scanning for table headers.
     Disabled,
-}
-
-/// Computes the number of header columns in a table line by computing the number of dividing pipes
-/// that aren't followed or preceded by whitespace.
-fn count_header_cols(
-    bytes: &[u8],
-    mut pipes: usize,
-    mut start: usize,
-    last_pipe_ix: usize,
-) -> usize {
-    // was first pipe preceded by whitespace? if so, subtract one
-    start += scan_whitespace_no_nl(&bytes[start..]);
-    if bytes[start] == b'|' {
-        pipes -= 1;
-    }
-
-    // was last pipe followed by whitespace? if so, sub one
-    if scan_blank_line(&bytes[(last_pipe_ix + 1)..]).is_some() {
-        pipes
-    } else {
-        pipes + 1
-    }
 }
 
 /// Checks whether we should break a paragraph on the given input.

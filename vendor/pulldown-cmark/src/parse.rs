@@ -67,6 +67,7 @@ pub(crate) enum ItemBody {
     MaybeStrikethrough(usize), // length of a tilde run
     // brace context
     MaybeMath(u8),
+    MaybeBracketMath(u8),
     // quote byte, can_open, can_close
     MaybeSmartQuote(u8, bool, bool),
     MaybeCode(usize, bool), // number of backticks, preceded by backslash
@@ -141,6 +142,7 @@ impl ItemBody {
             MaybeEmphasis(..)
                 | MaybeStrikethrough(..)
                 | MaybeMath(..)
+                | MaybeBracketMath(..)
                 | MaybeSmartQuote(..)
                 | MaybeCode(..)
                 | MaybeHtml
@@ -156,6 +158,7 @@ impl ItemBody {
             MaybeEmphasis(..)
                 | MaybeStrikethrough(..)
                 | MaybeMath(..)
+                | MaybeBracketMath(..)
                 | MaybeSmartQuote(..)
                 | MaybeCode(..)
                 | MaybeHtml
@@ -285,7 +288,17 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
         options: Options,
         broken_link_callback: Option<F>,
     ) -> Self {
-        let (mut tree, allocs) = run_first_pass(text, options);
+        let (tree, allocs) = run_first_pass(text, options);
+        Self::from_parts(text, options, broken_link_callback, tree, allocs)
+    }
+
+    pub(crate) fn from_parts(
+        text: &'input str,
+        options: Options,
+        broken_link_callback: Option<F>,
+        mut tree: Tree<Item>,
+        allocs: Allocations<'input>,
+    ) -> Self {
         tree.reset();
         let link_stack = Default::default();
         let wikilink_stack = Default::default();
@@ -402,18 +415,37 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
     /// the same precedence. It also handles links, even though they have lower
     /// precedence, because the URL of links must not be processed.
     fn handle_inline_pass1(&mut self) {
+        let mut no_round_close = false;
+        let mut no_square_close = false;
         let mut cur = self.tree.cur();
         let mut prev = None;
 
-        let block_end = self.tree[self.tree.peek_up().unwrap()].item.end;
-        let block_text = &self.text[..block_end];
+        let parent = &self.tree[self.tree.peek_up().unwrap()].item;
+        let block_text = &self.text[..parent.end];
+        // Only the table probe has inline children directly under a row.
+        // Math can span candidate pipes; other inline syntax is cell-local.
+        let row = if parent.body == ItemBody::TableRow {
+            block_text
+        } else {
+            ""
+        };
+        let mut pipes = crate::firstpass::raw_table_pipes(row);
+        let mut cell_end = pipes.next().unwrap_or(block_text.len());
 
         while let Some(mut cur_ix) = cur {
+            let start = self.tree[cur_ix].item.start;
+            while start >= cell_end && cell_end < block_text.len() {
+                self.code_delims.clear();
+                self.link_stack.clear();
+                self.wikilink_stack.clear();
+                cell_end = pipes.next().unwrap_or(block_text.len());
+            }
+            let cell_text = &block_text[..cell_end];
             match self.tree[cur_ix].item.body {
                 ItemBody::MaybeHtml => {
                     let next = self.tree[cur_ix].next;
                     let autolink = if let Some(next_ix) = next {
-                        scan_autolink(block_text, self.tree[next_ix].item.start)
+                        scan_autolink(cell_text, self.tree[next_ix].item.start)
                     } else {
                         None
                     };
@@ -443,7 +475,7 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                     } else {
                         let inline_html = next.and_then(|next_ix| {
                             self.scan_inline_html(
-                                block_text.as_bytes(),
+                                cell_text.as_bytes(),
                                 self.tree[next_ix].item.start,
                             )
                         });
@@ -472,6 +504,23 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                     self.tree[cur_ix].item.body = ItemBody::Text {
                         backslash_escaped: false,
                     };
+                }
+                ItemBody::MaybeBracketMath(bracket) => {
+                    let close = match bracket {
+                        b'(' => self.bracket_math_close(cur_ix, b')', &mut no_round_close),
+                        b'[' => self.bracket_math_close(cur_ix, b']', &mut no_square_close),
+                        _ => None,
+                    };
+                    let display = bracket == b'[';
+                    match close {
+                        Some(ix)
+                            if display
+                                || self.tree[cur_ix].item.end != self.tree[ix].item.start =>
+                        {
+                            self.finish_math_span(cur_ix, ix, display);
+                        }
+                        _ => self.emit_escaped_bracket(cur_ix),
+                    }
                 }
                 ItemBody::MaybeMath(brace_context) => {
                     let is_display = self.tree[cur_ix].next.map_or(false, |next_ix| {
@@ -567,6 +616,10 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                             None
                         };
                         while let Some(scan_ix) = scan {
+                            if self.tree[scan_ix].item.start >= cell_end {
+                                scan = None;
+                                break;
+                            }
                             if let ItemBody::MaybeCode(delim_count, _) =
                                 self.tree[scan_ix].item.body
                             {
@@ -660,7 +713,7 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                         }
                         let next = self.tree[cur_ix].next;
                         if let Some((next_ix, url, title)) =
-                            self.scan_inline_link(block_text, self.tree[cur_ix].item.end, next)
+                            self.scan_inline_link(cell_text, self.tree[cur_ix].item.end, next)
                         {
                             let next_node = scan_nodes_to_ix(&self.tree, next, next_ix);
                             if let Some(prev_ix) = prev {
@@ -690,6 +743,16 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                         } else {
                             // ok, so its not an inline link. maybe it is a reference
                             // to a defined link?
+                            // Reference scanning starts at the literal `[` of an unmatched `\[`.
+                            if let Some(ix) = next {
+                                if self.tree[ix].item.body == ItemBody::MaybeBracketMath(b'[')
+                                    && self
+                                        .bracket_math_close(ix, b']', &mut no_square_close)
+                                        .is_none()
+                                {
+                                    self.emit_escaped_bracket(ix);
+                                }
+                            }
                             let scan_result =
                                 scan_reference(&self.tree, block_text, next, self.options);
                             let (node_after_link, link_type) = match scan_result {
@@ -851,6 +914,11 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                     }
                 }
                 _ => {}
+            }
+            // Pipes consumed by math do not end the cell or an enclosing link.
+            let item = &self.tree[cur_ix].item;
+            if cell_end < item.end && matches!(item.body, ItemBody::Math(..)) {
+                cell_end = pipes.find(|&ix| ix >= item.end).unwrap_or(block_text.len());
             }
             prev = cur;
             cur = self.tree[cur_ix].next;
@@ -1227,6 +1295,42 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
         None
     }
 
+    fn bracket_math_close(
+        &self,
+        open: TreeIndex,
+        close: u8,
+        exhausted: &mut bool,
+    ) -> Option<TreeIndex> {
+        if *exhausted {
+            return None;
+        }
+        let mut next = self.tree[open].next;
+        while let Some(ix) = next {
+            if self.tree[ix].item.body == ItemBody::MaybeBracketMath(close) {
+                return Some(ix);
+            }
+            next = self.tree[ix].next;
+        }
+        // Later openers only see a suffix of the same sibling chain.
+        *exhausted = true;
+        None
+    }
+
+    fn emit_escaped_bracket(&mut self, ix: TreeIndex) {
+        self.tree[ix].item.start += 1;
+        self.tree[ix].item.body = ItemBody::Text {
+            backslash_escaped: true,
+        };
+        if let Some(next) = self.tree[ix].next {
+            if matches!(self.tree[next].item.body, ItemBody::Text { .. })
+                && self.tree[ix].item.end == self.tree[next].item.start
+            {
+                self.tree[ix].item.end = self.tree[next].item.end;
+                self.tree[ix].next = self.tree[next].next;
+            }
+        }
+    }
+
     fn make_math_span(&mut self, open: TreeIndex, mut close: TreeIndex) {
         let start_is_display = self.tree[open].next.filter(|&next_ix| {
             next_ix != close && matches!(self.tree[next_ix].item.body, ItemBody::MaybeMath(_))
@@ -1238,19 +1342,19 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
         if is_display {
             // This unwrap() can't panic, because if the next variable were None, end_is_display would be None
             close = self.tree[close].next.unwrap();
-            self.tree[open].next = Some(close);
             self.tree[open].item.end += 1;
             self.tree[close].item.start -= 1;
-        } else {
-            if self.tree[open].item.end == self.tree[close].item.start {
-                // inline math spans cannot be empty
-                self.tree[open].item.body = ItemBody::Text {
-                    backslash_escaped: false,
-                };
-                return;
-            }
-            self.tree[open].next = Some(close);
+        } else if self.tree[open].item.end == self.tree[close].item.start {
+            // inline math spans cannot be empty
+            self.tree[open].item.body = ItemBody::Text {
+                backslash_escaped: false,
+            };
+            return;
         }
+        self.finish_math_span(open, close, is_display);
+    }
+
+    fn finish_math_span(&mut self, open: TreeIndex, close: TreeIndex, is_display: bool) {
         let span_start = self.tree[open].item.end;
         let span_end = self.tree[close].item.start;
 
@@ -1267,15 +1371,6 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                 let buf = buf.get_or_insert_with(|| String::with_capacity(spanned_bytes.len()));
                 buf.push_str(&spanned_text[start_ix..ix]);
                 ix += skip_container_prefixes(&self.tree, &spanned_bytes[ix..], self.options);
-                start_ix = ix;
-            } else if c == b'\\'
-                && spanned_bytes.get(ix + 1) == Some(&b'|')
-                && self.tree.is_in_table()
-            {
-                let buf = buf.get_or_insert_with(|| String::with_capacity(spanned_bytes.len()));
-                buf.push_str(&spanned_text[start_ix..ix]);
-                buf.push('|');
-                ix += 2;
                 start_ix = ix;
             } else {
                 ix += 1;

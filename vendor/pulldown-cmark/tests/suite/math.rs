@@ -34,8 +34,9 @@ fn math_test_3() {
 
 $$$$
 "##;
-    let expected = r##"<p>Oops empty $$ expression.</p>
-<p><span class="math math-display"></span></p>
+    let expected = r##"<p>Oops empty <span class="math math-display"> expression.
+
+</span>$$</p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -278,10 +279,8 @@ $$ x + y
 <ul>
 <li>z$</li>
 </ul>
-<p>$$ x + y</p>
-<blockquote>
-<p>z $$</p>
-</blockquote>
+<p><span class="math math-display"> x + y
+&gt; z </span></p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -301,10 +300,11 @@ $$
 "##;
     let expected = r##"<p>$not</p>
 <p>math$</p>
-<p>$$
-not</p>
-<p>math
-$$</p>
+<p><span class="math math-display">
+not
+
+math
+</span></p>
 "##;
 
     test_markdown_html(original, expected, false, false, false, false, false, false);
@@ -702,13 +702,13 @@ fn math_test_40() {
 #[test]
 fn math_test_41() {
     let original = r##"| first $|$ second |
-|--------|---------|
+|------------------|
 | a ${   | }$ b    |
 "##;
     let expected = r##"<table><thead>
-<tr><th>first $</th><th>$ second</th></tr>
+<tr><th>first <span class="math math-inline">|</span> second</th></tr>
 </thead><tbody>
-<tr><td>a ${</td><td>}$ b</td></tr>
+<tr><td>a <span class="math math-inline">{   | }</span> b</td></tr>
 </tbody></table>
 "##;
 
@@ -722,9 +722,9 @@ fn math_test_42() {
 | a ${   \| }$ b    |
 "##;
     let expected = r##"<table><thead>
-<tr><th>first <span class="math math-inline">|</span> second</th></tr>
+<tr><th>first <span class="math math-inline">\|</span> second</th></tr>
 </thead><tbody>
-<tr><td>a <span class="math math-inline">{   | }</span> b</td></tr>
+<tr><td>a <span class="math math-inline">{   \| }</span> b</td></tr>
 </tbody></table>
 "##;
 
@@ -752,17 +752,17 @@ fn math_test_43() {
     let expected = r##"<table><thead><tr><th>Description</th><th>Test case</th></tr></thead><tbody>
 <tr><td>Single</td><td>$$</td></tr>
 <tr><td>Double</td><td><span class="math math-inline">\\</span></td></tr>
-<tr><td>Basic test</td><td><span class="math math-inline">|</span></td></tr>
+<tr><td>Basic test</td><td><span class="math math-inline">\|</span></td></tr>
 <tr><td>Basic test 2</td><td>$||$</td></tr>
 <tr><td>Basic test 3</td><td>$x|y|z$</td></tr>
 <tr><td>Not pipe</td><td><span class="math math-inline">\.</span></td></tr>
-<tr><td>Combo</td><td><span class="math math-inline">\.|</span></td></tr>
+<tr><td>Combo</td><td><span class="math math-inline">\.\|</span></td></tr>
 <tr><td>Combo 2</td><td>$.|$</td></tr>
 <tr><td>Extra</td><td><span class="math math-inline">\\\.</span></td></tr>
-<tr><td>Wait, what?</td><td><span class="math math-inline">\|</span></td></tr>
 <tr><td>Wait, what?</td><td><span class="math math-inline">\\|</span></td></tr>
 <tr><td>Wait, what?</td><td><span class="math math-inline">\\\|</span></td></tr>
 <tr><td>Wait, what?</td><td><span class="math math-inline">\\\\|</span></td></tr>
+<tr><td>Wait, what?</td><td><span class="math math-inline">\\\\\|</span></td></tr>
 </tbody></table>
 "##;
 
