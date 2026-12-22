@@ -13,7 +13,7 @@ Headings must use ATX syntax, code blocks must use backtick fences, and thematic
 
 ## Inline delimiters
 
-Whitespace, punctuation, and word boundaries do not restrict `*`, `~`, or `$` runs. Only `_` and `__` retain CommonMark’s [opening and closing conditions](https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis). Use CommonMark backslash escapes for literal markers, e.g. `\$5 to \$10`.
+Whitespace, punctuation, and word boundaries do not restrict `*`, `**`, `~~`, `$`, or `$$` delimiters. Only `_` and `__` retain CommonMark’s [opening and closing conditions](https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis). Use CommonMark backslash escapes for literal markers, e.g. `\$5 to \$10`.
 
 `$…$` and `\(…\)` are inline math; `$$…$$` and `\[…\]` are display math. A backslash opener pairs with the first unescaped closer of its kind, without nesting. Empty display math is allowed; empty inline math is not. Unpaired backslash delimiters follow CommonMark backslash escaping.
 
@@ -25,10 +25,10 @@ TeX handles scripts in math, e.g. `$x_i^2$`. Markdown has no superscript, subscr
 
 ### Strikethrough and emphasis
 
-Pair strikethrough (`~`, `~~`) first. Then pair emphasis (`*`, `_`) and strong emphasis (`**`, `__`) together, treating each strikethrough’s contents as a separate scope. Both passes skip code and math contents.
+Pair strikethrough (`~~`) first. Only runs of exactly two unescaped tildes participate; `~text~` stays literal. Then pair emphasis (`*`, `_`) and strong emphasis (`**`, `__`) together, treating each strikethrough’s contents as a separate scope. Both passes skip code and math contents.
 
 In each pass, scan maximal runs of the same unescaped marker from left to right within each inline scope. Runs of three or more markers stay literal. A shorter run closes the nearest identical unmatched opener if it can. Otherwise it opens if allowed. Pairs can nest but cannot cross: intervening unmatched openers become literal when a pair closes. All unpaired runs stay literal.
 
 - `foo_bar_baz` stays literal; `foo*bar*baz` emphasizes `bar`.
 - `*a _b* c_` emphasizes `a _b` (first to close wins).
-- `*a ~b* c~` strikes out `b* c` (strikethrough wins).
+- `*a ~~b* c~~` strikes out `b* c` (strikethrough wins).

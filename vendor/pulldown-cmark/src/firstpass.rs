@@ -1051,16 +1051,14 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                 }
                 b'~' => {
                     let count = 1 + scan_ch_repeat(&bytes[ix + 1..], b'~');
-                    if count <= 2 {
+                    if count == 2 {
                         self.tree.append_text(begin_text, ix, backslash_escaped);
                         backslash_escaped = false;
-                        for i in 0..count {
-                            self.tree.append(Item {
-                                start: ix + i,
-                                end: ix + i + 1,
-                                body: ItemBody::MaybeStrikethrough(count - i),
-                            });
-                        }
+                        self.tree.append(Item {
+                            start: ix,
+                            end: ix + count,
+                            body: ItemBody::MaybeStrikethrough,
+                        });
                         begin_text = ix + count;
                     }
                     LoopInstruction::ContinueAndSkip(count - 1)

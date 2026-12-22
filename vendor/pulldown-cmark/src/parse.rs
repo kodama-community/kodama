@@ -64,7 +64,7 @@ pub(crate) enum ItemBody {
     // These are possible inline items, need to be resolved in second pass.
     // marker, can_open, can_close
     MaybeEmphasis(EmphasisMarker, bool, bool),
-    MaybeStrikethrough(usize), // length of a tilde run
+    MaybeStrikethrough,
     // brace context
     MaybeMath(u8),
     MaybeBracketMath(u8),
@@ -140,7 +140,7 @@ impl ItemBody {
         matches!(
             *self,
             MaybeEmphasis(..)
-                | MaybeStrikethrough(..)
+                | MaybeStrikethrough
                 | MaybeMath(..)
                 | MaybeBracketMath(..)
                 | MaybeSmartQuote(..)
@@ -156,7 +156,7 @@ impl ItemBody {
         matches!(
             *self,
             MaybeEmphasis(..)
-                | MaybeStrikethrough(..)
+                | MaybeStrikethrough
                 | MaybeMath(..)
                 | MaybeBracketMath(..)
                 | MaybeSmartQuote(..)
@@ -231,7 +231,6 @@ pub struct Parser<'input, F = DefaultBrokenLinkCallback> {
     link_ref_expansion_limit: usize,
 
     // used by inline passes. store them here for reuse
-    strikethrough_stack: Vec<StrikethroughDelimiter>,
     link_stack: LinkStack,
     wikilink_stack: LinkStack,
     code_delims: CodeDelims,
@@ -309,7 +308,6 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
             tree,
             allocs,
             broken_link_callback,
-            strikethrough_stack: Vec::new(),
             link_stack,
             wikilink_stack,
             html_scan_guard,
@@ -1044,40 +1042,29 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
         let mut prev = None;
         let mut cur = self.tree.cur();
 
+        let mut strike_open: Option<TreeIndex> = None;
         let mut single_quote_open: Option<TreeIndex> = None;
         let mut double_quote_open: bool = false;
 
         while let Some(cur_ix) = cur {
             match self.tree[cur_ix].item.body {
-                ItemBody::MaybeStrikethrough(count) => {
-                    let end = cur_ix + count - 1;
-                    cur = self.tree[end].next;
-                    if let Some(matching_ix) = self
-                        .strikethrough_stack
-                        .iter()
-                        .rposition(|open| open.count == count)
-                    {
-                        let mut matched = self.strikethrough_stack.drain(matching_ix..);
-                        let open = matched.next().unwrap().start;
-                        // Unmatched runs inside the span cannot pair with runs outside it.
-                        for unmatched in matched {
-                            unmatched.make_literal(&mut self.tree);
-                        }
-
+                ItemBody::MaybeStrikethrough => {
+                    cur = self.tree[cur_ix].next;
+                    if let Some(open) = strike_open.take() {
                         if let Some(prev_ix) = prev {
                             self.tree[prev_ix].next = None;
                         }
                         self.tree[open].item.body = ItemBody::Strikethrough;
-                        self.tree[open].item.end = self.tree[end].item.end;
-                        self.tree[open].child = Some(open + count);
+                        self.tree[open].item.end = self.tree[cur_ix].item.end;
+                        self.tree[open].child = self.tree[open].next;
                         self.tree[open].next = cur;
                         prev = Some(open);
                     } else {
-                        self.strikethrough_stack.push(StrikethroughDelimiter {
-                            start: cur_ix,
-                            count,
-                        });
-                        prev = Some(end);
+                        self.tree[cur_ix].item.body = ItemBody::Text {
+                            backslash_escaped: false,
+                        };
+                        strike_open = Some(cur_ix);
+                        prev = Some(cur_ix);
                     }
                 }
                 ItemBody::MaybeSmartQuote(c, can_open, can_close) => {
@@ -1118,9 +1105,6 @@ impl<'input, F: BrokenLinkCallback<'input>> Parser<'input, F> {
                     cur = self.tree[cur_ix].next;
                 }
             }
-        }
-        for unmatched in self.strikethrough_stack.drain(..) {
-            unmatched.make_literal(&mut self.tree);
         }
     }
 
@@ -1624,22 +1608,6 @@ impl Tree<Item> {
             }
         }
         false
-    }
-}
-
-#[derive(Clone)]
-struct StrikethroughDelimiter {
-    start: TreeIndex,
-    count: usize,
-}
-
-impl StrikethroughDelimiter {
-    fn make_literal(self, tree: &mut Tree<Item>) {
-        for i in 0..self.count {
-            tree[self.start + i].item.body = ItemBody::Text {
-                backslash_escaped: false,
-            };
-        }
     }
 }
 

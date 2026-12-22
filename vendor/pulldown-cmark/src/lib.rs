@@ -246,7 +246,7 @@ pub enum Tag<'a> {
     /// Only parsed and emitted with [`Options::ENABLE_STRIKETHROUGH`].
     ///
     /// ```markdown
-    /// ~strike through~
+    /// ~~strike through~~
     /// ```
     Strikethrough,
 
